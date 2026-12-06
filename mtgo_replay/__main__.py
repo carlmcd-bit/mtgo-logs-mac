@@ -2,24 +2,34 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
 from . import clientlog, paths
 from .gamelog import read_match
-from .launcher import data_home, frozen, launch
+from .launcher import data_home, frozen, launch, output_home
 from .pipeline import Context, detect_me, process_match
 
 ROOT = Path(__file__).resolve().parent.parent
-# the installed app keeps its files in %LOCALAPPDATA%\MTGO Replay; a source checkout next to the code
-HOME = data_home() if frozen() else ROOT
+# the installed app keeps its files in %LOCALAPPDATA%\MTGO Replay (macOS: ~/Library/Application Support
+# and ~/Documents); a source checkout next to the code.  MTGO_REPLAY_OUT / MTGO_REPLAY_DATA override both.
+DEFAULT_OUT = Path(os.environ.get("MTGO_REPLAY_OUT") or (output_home() if frozen() else ROOT / "output")).expanduser()
+DEFAULT_DATA = Path(os.environ.get("MTGO_REPLAY_DATA") or (data_home() if frozen() else ROOT) / "data").expanduser()
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Per-action game reviews from MTGO game logs")
     ap.add_argument("--last", type=int, default=10, help="number of most recent matches to process (default 10)")
-    ap.add_argument("--out", type=Path, default=HOME / "output", help="output folder (default ./output)")
-    ap.add_argument("--data", type=Path, default=HOME / "data", help="cache and archive folder")
+    ap.add_argument("--out", type=Path, default=DEFAULT_OUT,
+                    help=f"output folder (default {DEFAULT_OUT}; env MTGO_REPLAY_OUT)")
+    ap.add_argument("--data", type=Path, default=DEFAULT_DATA,
+                    help=f"cache and archive folder (default {DEFAULT_DATA}; env MTGO_REPLAY_DATA)")
+    ap.add_argument("--apps-root", type=Path,
+                    help="MTGO's Apps/2.0 folder, if it isn't found automatically (env MTGO_APPS_ROOT)")
+    ap.add_argument("--wine-prefix", type=Path, action="append",
+                    help="macOS/Linux: Wine prefix MTGO runs in, or a folder of prefixes; repeatable "
+                         "(env MTGO_WINE_PREFIX; default: MTGO-Mac, CrossOver and ~/.wine are searched)")
     ap.add_argument("--match", help="process only the match whose id starts with this")
     ap.add_argument("--archive-only", action="store_true",
                     help="only save MTGO's client-log snapshots, generate nothing")
@@ -39,6 +49,9 @@ def main(argv=None):
     if frozen() and not argv:
         argv = ["--launch"]                       # double-clicking MTGO Replay.exe
     args = ap.parse_args(argv)
+    args.out, args.data = args.out.expanduser(), args.data.expanduser()
+    if args.apps_root or args.wine_prefix:
+        paths.configure(args.apps_root, args.wine_prefix)
     try:
         sys.stdout.reconfigure(encoding="utf-8")
     except (AttributeError, ValueError):
@@ -67,7 +80,7 @@ def main(argv=None):
 
     files = paths.game_log_files()
     if not files:
-        sys.exit("No Match_GameLog_*.dat files found under " + str(paths.APPS_ROOT))
+        sys.exit("No Match_GameLog_*.dat files found. Looked in: " + paths.describe_roots())
     ctx = Context.load(args.out, args.data, detect_me(files))
     print(f"Player detected: {ctx.me}  ·  {len(files)} match logs found  ·  {len(ctx.decks)} saved decks")
 

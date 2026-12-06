@@ -34,11 +34,20 @@ def _setup_logging(data: Path):
 
 
 def _single_instance(lock_path: Path):
-    """Keep an exclusive lock for the life of the process; None if another watcher holds it."""
-    import msvcrt
+    """Keep an exclusive lock for the life of the process; None if another watcher holds it.
+
+    The OS drops the lock when the process exits (even if it crashes), so a stale lock file
+    never blocks a new watcher."""
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
     fh = open(lock_path, "a+")
     try:
-        msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+        if sys.platform == "win32":
+            import msvcrt
+            fh.seek(0)
+            msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
         fh.close()
         return None
