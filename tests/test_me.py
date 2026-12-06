@@ -66,3 +66,38 @@ class FolderRenameTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WatcherFixesEarlierReviewsTest(unittest.TestCase):
+    def test_reviews_written_before_me_was_known_are_redone(self):
+        import json
+        from mtgo_replay import paths, watch
+        from helpers import card_cache, fake_prefix, match_dir_in, mtgo_log_in
+
+        tmp = Path(tempfile.mkdtemp())
+        apps = fake_prefix(tmp / "prefix")
+        out, data = tmp / "out", tmp / "data"
+        card_cache(data)
+        for p in (mock.patch.object(paths, "_apps_root_override", apps), mock.patch.dict(os.environ)):
+            p.start()
+            self.addCleanup(p.stop)
+        os.environ.pop("MTGO_PLAYER", None)
+        w = watch.Watcher(out, data, idle_minutes=10)
+        w.load_state()
+        match(match_dir_in(apps), "first", "heavymcd", "SwindlerCZ")
+        w.tick()
+        self.assertIsNone(w.me)                               # one match: a tie, no guess
+        first = json.loads(next(out.glob("*/game1.json")).read_text(encoding="utf-8"))["header"]
+        self.assertIsNone(first["me"])
+        mtgo_log_in(apps).write_text(
+            "12:00:00 [INF] (Initialization|SessionStarted) ID: 11111111-2222-3333-4444-555555555555\n"
+            "12:00:03 [INF] (Twitch Info|Game Play Status Update for Game ID: 9001, x) {\"Players\":[],\"Cards\":[]}\n"
+            "12:00:05 [INF] (Twitch Info|Username: heavymcd Deck Used in Game ID: 9001) []\n", encoding="utf-8")
+        match(match_dir_in(apps), "second", "heavymcd", "Other")
+        w.tick()
+        self.assertEqual(w.me, "heavymcd")
+        folders = sorted(d.name for d in out.iterdir())
+        self.assertTrue(any(n.endswith("_vs_SwindlerCZ") for n in folders), folders)
+        self.assertTrue(any(n.endswith("_vs_Other") for n in folders), folders)
+        for f in out.glob("*/game1.json"):
+            self.assertEqual(json.loads(f.read_text(encoding="utf-8"))["header"]["me"], "heavymcd")

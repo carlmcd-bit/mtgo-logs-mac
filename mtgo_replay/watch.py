@@ -84,29 +84,36 @@ class Watcher:
         log.info("First start: %d existing match logs marked as already seen, %d recent ones will be generated",
                  len(self.state), len(recent))
 
-    def refresh_outdated(self):
+    def refresh_outdated(self, ctx: Context | None = None):
         """Regenerate reviews written by an older version (e.g. after an update), so old matches
-        get the same improvements as new ones."""
+        get the same improvements as new ones, and reviews written before we knew which player
+        is the user (or that guessed wrong)."""
         by_id = {f.name[len("Match_GameLog_"):-len(".dat")]: f for f in paths.game_log_files()}
-        stale = []
+        headers = []
         for marker in self.out.glob("*/.match"):
             try:
                 header = json.loads((marker.parent / "game1.json").read_text(encoding="utf-8"))["header"]
             except (OSError, ValueError, KeyError):
                 continue
             match_id = marker.read_text().strip()
-            if header.get("app_version") != __version__ and match_id in by_id:
-                stale.append(by_id[match_id])
+            if match_id in by_id:
+                headers.append((header, by_id[match_id]))
+        if not headers:
+            return
+        if ctx is None:
+            ctx = Context.load(self.out, self.data, files=paths.game_log_files())
+        self.me = ctx.me
+        stale = [f for h, f in headers
+                 if h.get("app_version") != __version__ or (ctx.me and h.get("me") != ctx.me)]
         if not stale:
             return
-        ctx = Context.load(self.out, self.data, files=paths.game_log_files())
-        self.me = ctx.me
         for f in stale:
             try:
                 process_match(ctx, read_match(f))
             except Exception:
                 log.exception("Could not regenerate %s", f.name)
-        log.info("Regenerated %d review(s) written by an older version", len(stale))
+        log.info("Regenerated %d review(s) (older version, or written before %s was known to be you)",
+                 len(stale), ctx.me or "the user")
 
     def save_state(self):
         self.state_path.parent.mkdir(parents=True, exist_ok=True)
@@ -121,7 +128,7 @@ class Watcher:
         pending = [f for f in files if self.state.get(f.name) != f.stat().st_mtime]
         if not pending:
             return
-        ctx = None
+        ctx, me_before = None, self.me
         for f in sorted(pending, key=lambda f: f.stat().st_mtime):
             mtime = f.stat().st_mtime
             idle = time.time() - mtime >= self.idle
@@ -145,6 +152,9 @@ class Watcher:
             self.last_generated, self.generated_count = out_dir.name, self.generated_count + 1
             log.info("Generated %s (%d game%s)", out_dir.name, len(m.games), "s" if len(m.games) > 1 else "")
         self.save_state()
+        if ctx is not None and ctx.me and ctx.me != me_before:
+            log.info("You are %s; fixing earlier reviews", ctx.me)
+            self.refresh_outdated(ctx)
 
 
 class BackgroundWatcher:
