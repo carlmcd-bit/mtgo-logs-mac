@@ -103,29 +103,29 @@ class CombatTest(unittest.TestCase):
     BOARD = START + [
         "Alice casts " + ref("Avenging Hunter", 100) + ".",
         "Turn 1: Bob",
-        "Bob casts " + ref("Test Wurm", 200) + ".",
+        "Bob casts " + ref("Tolarian Terror", 200) + ".",
         "Turn 2: Alice",
         "Bob is being attacked by " + ref("Avenging Hunter", 100) + ".",
-        ref("Test Wurm", 200) + " blocks " + ref("Avenging Hunter", 100) + ".",
+        ref("Tolarian Terror", 200) + " blocks " + ref("Avenging Hunter", 100) + ".",
     ]
 
-    def hunter_and_wurm(self, steps):
-        return zone_of(steps[-1], "Avenging Hunter"), zone_of(steps[-1], "Test Wurm")
+    def hunter_and_terror(self, steps):
+        return zone_of(steps[-1], "Avenging Hunter"), zone_of(steps[-1], "Tolarian Terror")
 
     def test_double_strike_kills_the_blocker_first(self):
         steps = run(self.BOARD + [
             "Alice casts " + ref("Temur Battle Rage", 101) + " targeting " + ref("Avenging Hunter", 100) + ".",
-            "Turn 2: Bob",
+            "Alice casts " + ref("Lead the Stampede", 102) + ".",           # main phase 2: combat is over
         ])
-        self.assertEqual(self.hunter_and_wurm(steps), (["battlefield"], ["graveyard"]))
-        # 5 first-strike damage: 4 to the Wurm, 1 trample over; then 5 more trample to Bob
-        self.assertEqual(steps[-1].state["players"]["Bob"]["life"], 14)
+        self.assertEqual(self.hunter_and_terror(steps), (["battlefield"], ["graveyard"]))
+        # 5 first-strike damage kills the 5/5 Terror; then 5 trample damage to Bob (as in Carl's game)
+        self.assertEqual(steps[-1].state["players"]["Bob"]["life"], 15)
         self.assertTrue(any("gains double strike" in n for s in steps for n in s.notes))
 
     def test_without_double_strike_both_die(self):
         steps = run(self.BOARD + ["Turn 2: Bob"])
-        self.assertEqual(self.hunter_and_wurm(steps), (["graveyard"], ["graveyard"]))
-        self.assertEqual(steps[-1].state["players"]["Bob"]["life"], 19)
+        self.assertEqual(self.hunter_and_terror(steps), (["graveyard"], ["graveyard"]))
+        self.assertEqual(steps[-1].state["players"]["Bob"]["life"], 20)
 
     def test_double_strike_ends_with_the_turn(self):
         steps = run(self.BOARD[:-2] + [

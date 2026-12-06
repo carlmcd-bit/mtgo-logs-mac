@@ -29,7 +29,9 @@ CARDS = {
                       "keywords": []},
     "Avenging Hunter": {"types": ["Creature"], "power": "5", "toughness": "4", "mv": 5, "cost": "4G",
                         "text": "Trample\nWhen this creature enters, you take the initiative.", "keywords": ["TRAMPLE"]},
-    "Test Wurm": {"types": ["Creature"], "power": "4", "toughness": "4", "mv": 4, "cost": "3G"},
+    "Tolarian Terror": {"types": ["Creature"], "power": "5", "toughness": "5", "mv": 7, "cost": "6U",
+                        "text": "Ward {2}", "keywords": []},
+    "Lead the Stampede": {"types": ["Sorcery"], "mv": 3, "cost": "2G", "text": "Look at the top five cards of your library."},
     "Temur Battle Rage": {"types": ["Instant"], "mv": 2, "cost": "1R",
                           "text": "Target creature gains double strike until end of turn.\nFerocious \u2014 That "
                                   "creature also gains trample until end of turn if you control a creature with "
