@@ -87,3 +87,57 @@ def write_dat(path: Path, match_id: str, lines: list[str]) -> Path:
         buf += struct.pack("<q", ticks) + _string("") + _string(line)
     path.write_bytes(bytes(buf))
     return path
+
+
+# ------------------------------------------------------------ fake MTGO install in a Wine prefix
+def card_cache(data_dir: Path) -> Path:
+    """data/cards.json built from CARDS, so no MTGO CardDataSource folder is needed."""
+    import json
+    from mtgo_replay.carddb import CACHE_VERSION
+    db = card_db()
+    data_dir.mkdir(parents=True, exist_ok=True)
+    path = data_dir / "cards.json"
+    path.write_text(json.dumps({"version": CACHE_VERSION, "stamp": None, "cat": {}, "tex": {},
+                                "cards": db._cards}), encoding="utf-8")
+    return path
+
+
+def fake_prefix(base: Path, user: str = "someone", install: str = "a1b2") -> Path:
+    """A Wine prefix laid out like MTGO-Mac's (hashed ClickOnce folders). Returns its Apps/2.0 folder."""
+    apps = base / "drive_c" / "users" / user / "AppData" / "Local" / "Apps" / "2.0"
+    (apps / "Data" / install / "c3d4" / f"mtgo..tion_{install}" / "Data" / "AppFiles" / "e5f6").mkdir(parents=True)
+    (apps / install / "c3d4" / f"mtgo..tion_{install}" / "Logs").mkdir(parents=True)
+    return apps
+
+
+def match_dir_in(apps: Path, install: str = "a1b2") -> Path:
+    return apps / "Data" / install / "c3d4" / f"mtgo..tion_{install}" / "Data" / "AppFiles" / "e5f6"
+
+
+def mtgo_log_in(apps: Path, install: str = "a1b2") -> Path:
+    return apps / install / "c3d4" / f"mtgo..tion_{install}" / "Logs" / "mtgo.log"
+
+
+MATCH_START = [
+    "@P@PAlice joined the game.", "@P@PBob joined the game.",
+    "@PAlice chooses to play first.",
+    "@PAlice begins the game with seven cards in hand.", "@PBob begins the game with seven cards in hand.",
+    "@PTurn 1: Alice", "@PAlice plays " + ref("Island", 100) + ".",
+    "@PBob has conceded from the game.", "@PAlice wins the game.",
+    "@P@PAlice joined the game.", "@P@PBob joined the game.",
+    "@PBob chooses to play first.",
+    "@PBob begins the game with seven cards in hand.", "@PAlice begins the game with seven cards in hand.",
+    "@PTurn 1: Bob",
+]
+MATCH_END = ["@PAlice wins the game.", "@PAlice wins the match 2-0"]
+
+
+def mtgo_log_text(session: str = "11111111-2222-3333-4444-555555555555", match_id: str = "abcdef01-0000-0000-0000-000000000001") -> str:
+    """A few mtgo.log lines in the shapes clientlog.py keeps (session, game→match, one snapshot)."""
+    snap = '{"Players":[{"Name":"Alice","Life":20,"HandCount":7}],"Cards":[]}'
+    return "\n".join([
+        f"12:00:00 [INF] (Initialization|SessionStarted) ID: {session}",
+        "12:00:01 [INF] noise that is not kept",
+        f"12:00:02 [INF] Game State Changed for {match_id}:9001",
+        f"12:00:03 [INF] (Twitch Info|Game Play Status Update for Game ID: 9001, Turn 1) {snap}",
+    ]) + "\n"

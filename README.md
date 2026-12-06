@@ -37,6 +37,30 @@ py -m mtgo_replay --archive-only  # only save the mtgo.log snapshots (see below)
 
 Requires Python 3.10+ (no dependencies) on Windows. MTGO's folders are found automatically.
 
+### macOS (MTGO under Wine)
+
+On a Mac, MTGO runs inside a Wine prefix, for example the MTGO-Mac wrapper
+(`~/Library/Application Support/MTGO-Mac/prefix-*`). Run the same commands with `python3` instead of `py`:
+
+```
+python3 -m mtgo_replay            # the 10 most recent matches
+python3 -m mtgo_replay --watch    # automatic mode (see below)
+```
+
+MTGO's folders are found by searching the MTGO-Mac and CrossOver prefixes and `~/.wine` for
+`drive_c/users/*/AppData/Local/Apps/2.0`, whatever the prefix and user are called. If several are
+found, all are scanned, most recently played first. If yours is somewhere else:
+
+* `--wine-prefix PATH` (or `MTGO_WINE_PREFIX`): the prefix that holds `drive_c`, or a folder of
+  prefixes. Repeat the option for several.
+* `--apps-root PATH` (or `MTGO_APPS_ROOT`): MTGO's `Apps/2.0` folder itself.
+
+Output and data folders: `--out` / `--data`, or `MTGO_REPLAY_OUT` / `MTGO_REPLAY_DATA`. From a source
+checkout they default to `output/` and `data/` here; the packaged Mac app will use
+`~/Documents/MTGO Replay` for reviews and `~/Library/Application Support/MTGO Replay` for its data.
+
+Start the watcher **before** MTGO so it can save `mtgo.log` (MTGO wipes it on every launch).
+
 ## Automatic mode
 
 ```
@@ -51,7 +75,7 @@ py -m mtgo_replay --watch         # or double-click watch.bat (with a console)
   writes its logs to `output/`.
 
 On its first start it marks the existing history as already seen and only processes what is played
-afterwards. Only one copy can run at a time. Activity log: `data/watch.log`. After an update, reviews written
+afterwards. Only one copy can run at a time (on Windows and macOS). Activity log: `data/watch.log`. After an update, reviews written
 by an older version are regenerated when it starts, so old matches get the improvements too.
 Options: `--interval 30` (seconds between checks), `--idle 10` (minutes).
 

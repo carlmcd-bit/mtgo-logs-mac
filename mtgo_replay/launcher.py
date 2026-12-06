@@ -23,8 +23,17 @@ def frozen() -> bool:
 
 
 def data_home() -> Path:
-    """Where the installed app keeps reviews, notes and caches."""
+    """Where the installed app keeps notes, caches and the MTGO log archive."""
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / APP_NAME
     return Path(os.environ.get("LOCALAPPDATA", Path.home())) / APP_NAME
+
+
+def output_home() -> Path:
+    """Where the installed app writes the reviews: a visible folder on macOS, next to the data on Windows."""
+    if sys.platform == "darwin":
+        return Path.home() / "Documents" / APP_NAME
+    return data_home() / "output"
 
 
 def running_url(data: Path) -> str | None:
@@ -48,8 +57,12 @@ def background_command(data: Path, out: Path) -> list[str]:
 
 
 def start_background(data: Path, out: Path):
-    flags = 0x00000008 | 0x00000200 | 0x08000000     # DETACHED_PROCESS | NEW_PROCESS_GROUP | NO_WINDOW
-    subprocess.Popen(background_command(data, out), creationflags=flags, close_fds=True,
+    if sys.platform == "win32":
+        flags = 0x00000008 | 0x00000200 | 0x08000000     # DETACHED_PROCESS | NEW_PROCESS_GROUP | NO_WINDOW
+        detach = {"creationflags": flags}
+    else:
+        detach = {"start_new_session": True}             # survives the terminal / launcher closing
+    subprocess.Popen(background_command(data, out), **detach, close_fds=True,
                      cwd=str(Path(__file__).resolve().parent.parent) if not frozen() else None,
                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
