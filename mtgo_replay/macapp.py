@@ -23,6 +23,7 @@ from __future__ import annotations
 import logging
 import subprocess
 import sys
+import threading
 import time
 import webbrowser
 from pathlib import Path
@@ -84,15 +85,19 @@ class MenuBarApp(rumps.App):
         self.timer = rumps.Timer(self.refresh, 2)
 
     def start(self):
-        """Serve the viewer and start watching (called once, before the app runs)."""
+        """Start watching and serve the viewer (called once, before the app runs).
+        Neither blocks, so the menu bar icon appears at once."""
+        self.service.start()
+        threading.Thread(target=self._start_viewer, name="viewer-start", daemon=True).start()
+        self.timer.start()
+
+    def _start_viewer(self):
         from .server import start_in_background
         try:
             self.port = start_in_background(self.out, self.data)
             log.info("Viewer available at http://127.0.0.1:%d/", self.port)
-        except OSError:
+        except Exception:
             log.exception("Could not start the viewer")
-        self.service.start()
-        self.timer.start()
 
     # ---------------------------------------------------------------- menu
     def refresh(self, _=None):
@@ -109,7 +114,8 @@ class MenuBarApp(rumps.App):
 
     def on_viewer(self, _):
         if self.port is None:
-            rumps.alert(APP_NAME, "The viewer could not start. See Show Activity Log for details.")
+            rumps.alert(APP_NAME, "The viewer isn't running yet (or could not start). "
+                                  "Try again in a moment, or see Show Activity Log.")
             return
         webbrowser.open(f"http://127.0.0.1:{self.port}/")
 

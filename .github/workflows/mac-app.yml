@@ -34,12 +34,20 @@ jobs:
           file "$app/Contents/MacOS/MTGO Replay"
       - name: Start the app and check it keeps running
         run: |
+          log=~/"Library/Application Support/MTGO Replay/data/watch.log"
           open "build/dist/MTGO Replay.app"
-          sleep 20
-          pgrep -fl "MTGO Replay.app/Contents/MacOS" || { cat ~/Library/Application\ Support/MTGO\ Replay/data/watch.log; exit 1; }
-          cat ~/Library/Application\ Support/MTGO\ Replay/data/watch.log
-          grep -q "started" ~/Library/Application\ Support/MTGO\ Replay/data/watch.log
-          grep -q "Viewer available" ~/Library/Application\ Support/MTGO\ Replay/data/watch.log
+          for i in $(seq 30); do
+            grep -q "Viewer available" "$log" 2>/dev/null && grep -q "Watching MTGO folders" "$log" && break
+            sleep 2
+          done
+          cat "$log"
+          pid=$(pgrep -f "MTGO Replay.app/Contents/MacOS") || { echo "app is not running"; exit 1; }
+          grep -q "Viewer available" "$log" || { sample "$pid" 3 2>/dev/null | head -150; exit 1; }
+          grep -q "Watching MTGO folders" "$log"
+          port=$(sed -n 's/.*"port": \([0-9]*\).*/\1/p' ~/"Library/Application Support/MTGO Replay/data/server.json")
+          curl -fsS "http://127.0.0.1:$port/api/ping"
+          sleep 5
+          pgrep -f "MTGO Replay.app/Contents/MacOS" > /dev/null
           pkill -f "MTGO Replay.app/Contents/MacOS" || true
       - uses: actions/upload-artifact@v4
         with:

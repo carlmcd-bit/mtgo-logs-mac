@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import re
+import socketserver
 import threading
 import time
 import urllib.error
@@ -283,6 +284,12 @@ class _Server(ThreadingHTTPServer):
     # without it a busy port fails and we move on to the next one
     allow_reuse_address = False
     daemon_threads = True
+
+    def server_bind(self):
+        # HTTPServer.server_bind also calls socket.getfqdn("127.0.0.1"), a reverse DNS lookup that
+        # can stall for tens of seconds on macOS; the name is only used for logging, so skip it
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
 
 
 def _handler(out: Path, data: Path):
