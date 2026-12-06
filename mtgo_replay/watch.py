@@ -110,6 +110,7 @@ class Watcher:
         log.info("Regenerated %d review(s) written by an older version", len(stale))
 
     def save_state(self):
+        self.state_path.parent.mkdir(parents=True, exist_ok=True)
         self.state_path.write_text(json.dumps(self.state), encoding="utf-8")
 
     def tick(self):
