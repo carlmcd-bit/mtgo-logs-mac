@@ -61,7 +61,7 @@ python3 -m mtgo_replay            # the 10 most recent matches
 python3 -m mtgo_replay --watch    # automatic mode (see below)
 ```
 
-MTGO's folders are found by searching the MTGO-Mac and CrossOver prefixes and `~/.wine` for
+MTGO's folders are found by searching the MTGO-Mac and CrossOver prefixes and `~/.wine*` for
 `drive_c/users/*/AppData/Local/Apps/2.0`, whatever the prefix and user are called. If several are
 found, all are scanned, most recently played first. If yours is somewhere else:
 

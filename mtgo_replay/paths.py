@@ -34,7 +34,7 @@ from pathlib import Path
 DEFAULT_WINE_PREFIXES = (
     "~/Library/Application Support/MTGO-Mac/prefix-*",    # MTGO-Mac wrapper
     "~/Library/Application Support/CrossOver/Bottles/*",  # CrossOver
-    "~/.wine",                                            # plain Wine (Linux, Homebrew wine)
+    "~/.wine*",                                           # plain Wine (~/.wine) and named prefixes (~/.wine-mtgo…)
 )
 
 # Inside a prefix: where Windows' %LOCALAPPDATA%\Apps\2.0 lives for each user.

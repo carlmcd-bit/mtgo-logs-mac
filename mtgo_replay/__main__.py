@@ -29,7 +29,7 @@ def main(argv=None):
                     help="MTGO's Apps/2.0 folder, if it isn't found automatically (env MTGO_APPS_ROOT)")
     ap.add_argument("--wine-prefix", type=Path, action="append",
                     help="macOS/Linux: Wine prefix MTGO runs in, or a folder of prefixes; repeatable "
-                         "(env MTGO_WINE_PREFIX; default: MTGO-Mac, CrossOver and ~/.wine are searched)")
+                         "(env MTGO_WINE_PREFIX; default: MTGO-Mac, CrossOver and ~/.wine* are searched)")
     ap.add_argument("--match", help="process only the match whose id starts with this")
     ap.add_argument("--archive-only", action="store_true",
                     help="only save MTGO's client-log snapshots, generate nothing")
