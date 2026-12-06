@@ -1,0 +1,48 @@
+name: mac-app
+
+# Builds "MTGO Replay.app" on a Mac and checks that it starts. The zipped app is attached to the
+# run as an artifact (Actions → this run → Artifacts) so it can be downloaded and tried.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Build the app
+        run: sh build_mac_app.sh
+      - name: Menu bar app tests (real rumps)
+        run: .venv-build/bin/python -m unittest tests.test_macapp -v
+        env:
+          PYTHONPATH: tests
+      - name: Check the bundle
+        run: |
+          app="build/dist/MTGO Replay.app"
+          plutil -p "$app/Contents/Info.plist" | grep -E 'LSUIElement|CFBundleShortVersionString|CFBundleIconFile'
+          plutil -extract LSUIElement raw "$app/Contents/Info.plist" | grep -qx true
+          "$app/Contents/MacOS/MTGO Replay" --help > /dev/null
+          file "$app/Contents/MacOS/MTGO Replay"
+      - name: Start the app and check it keeps running
+        run: |
+          open "build/dist/MTGO Replay.app"
+          sleep 20
+          pgrep -fl "MTGO Replay.app/Contents/MacOS" || { cat ~/Library/Application\ Support/MTGO\ Replay/data/watch.log; exit 1; }
+          cat ~/Library/Application\ Support/MTGO\ Replay/data/watch.log
+          grep -q "started" ~/Library/Application\ Support/MTGO\ Replay/data/watch.log
+          grep -q "Viewer available" ~/Library/Application\ Support/MTGO\ Replay/data/watch.log
+          pkill -f "MTGO Replay.app/Contents/MacOS" || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MTGO-Replay-mac
+          path: build/dist/MTGO-Replay-mac-*.zip
+          if-no-files-found: error

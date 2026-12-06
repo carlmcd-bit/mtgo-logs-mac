@@ -22,18 +22,18 @@ class LockTest(unittest.TestCase):
         self.lock = Path(tempfile.mkdtemp()) / "sub" / "watch.lock"
 
     def test_second_instance_is_refused_until_the_first_exits(self):
-        first = watch._single_instance(self.lock)
+        first = watch.single_instance(self.lock)
         self.assertIsNotNone(first)
-        self.assertIsNone(watch._single_instance(self.lock))
+        self.assertIsNone(watch.single_instance(self.lock))
         first.close()
-        again = watch._single_instance(self.lock)
+        again = watch.single_instance(self.lock)
         self.assertIsNotNone(again)
         again.close()
 
     def test_lock_is_seen_by_another_process(self):
-        held = watch._single_instance(self.lock)
+        held = watch.single_instance(self.lock)
         code = ("import sys; from pathlib import Path; from mtgo_replay import watch; "
-                "print(watch._single_instance(Path(sys.argv[1])) is None)")
+                "print(watch.single_instance(Path(sys.argv[1])) is None)")
         r = subprocess.run([sys.executable, "-c", code, str(self.lock)], cwd=ROOT,
                            capture_output=True, text=True, timeout=30)
         self.assertEqual(r.stdout.strip(), "True", r.stderr)
@@ -118,6 +118,59 @@ class WatcherTest(unittest.TestCase):
         w.load_state()
         w.tick()
         self.assertEqual(list((self.tmp / "out2").glob("*/game*.txt")), [])
+
+
+class BackgroundWatcherTest(unittest.TestCase):
+    """The stoppable loop the Mac menu bar app uses (Pause / Resume)."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.apps = fake_prefix(self.tmp / "MTGO-Mac" / "prefix-arm64")
+        card_cache(self.tmp / "data")
+        for p in (mock.patch.object(paths, "_apps_root_override", self.apps),):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def wait_for(self, cond, seconds=10):
+        deadline = time.time() + seconds
+        while not cond() and time.time() < deadline:
+            time.sleep(0.05)
+        return cond()
+
+    def test_pause_and_resume(self):
+        bw = watch.BackgroundWatcher(self.tmp / "out", self.tmp / "data", interval=0.1)
+        self.addCleanup(bw.stop)
+        bw.start()
+        self.assertTrue(self.wait_for(lambda: bw.watcher is not None and bw.watcher.last_check))
+        self.assertTrue(bw.watcher.mtgo_found)
+        bw.stop()
+        self.assertFalse(bw.running)
+        write_dat(match_dir_in(self.apps) / "Match_GameLog_p.dat", "p", MATCH_START + MATCH_END)
+        time.sleep(0.4)
+        self.assertEqual(list((self.tmp / "out").glob("*/game*.txt")), [])     # paused: nothing happens
+        bw.start()
+        self.assertTrue(self.wait_for(lambda: bw.watcher.generated_count == 1))
+        self.assertRegex(bw.watcher.last_generated, r"_vs_(Alice|Bob)$")    # "me" is a tie with one match
+        self.assertEqual(len(list((self.tmp / "out").glob("*/game*.txt"))), 2)
+
+    def test_resume_while_a_check_is_finishing(self):
+        bw = watch.BackgroundWatcher(self.tmp / "out", self.tmp / "data", interval=0.1)
+        self.addCleanup(bw.stop)
+        bw.start()
+        self.assertTrue(self.wait_for(lambda: bw.watcher is not None))
+        bw.stop(timeout=0)                     # what the menu does: don't block
+        bw.start()
+        self.assertTrue(bw.running)
+
+    def test_errors_are_reported_and_the_loop_keeps_going(self):
+        bw = watch.BackgroundWatcher(self.tmp / "out", self.tmp / "data", interval=0.05)
+        self.addCleanup(bw.stop)
+        with mock.patch.object(watch.Watcher, "tick", side_effect=OSError("disk gone")), \
+             self.assertLogs("mtgo_replay.watch", "ERROR"):
+            bw.start()
+            self.assertTrue(self.wait_for(lambda: bw.error == "disk gone"))
+            self.assertTrue(bw.running)
+        self.assertTrue(self.wait_for(lambda: bw.error is None))
 
 
 class LoopTest(unittest.TestCase):

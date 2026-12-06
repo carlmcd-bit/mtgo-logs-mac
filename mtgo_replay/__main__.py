@@ -45,9 +45,12 @@ def main(argv=None):
                     help="watcher + web viewer in one process, no window (what the installed app runs)")
     ap.add_argument("--launch", action="store_true",
                     help="start the background process if needed and open the viewer (the app's double-click)")
+    ap.add_argument("--menubar", action="store_true",
+                    help="macOS: run as a menu bar app (watcher + viewer; needs `pip install rumps`)")
     argv = sys.argv[1:] if argv is None else argv
-    if frozen() and not argv:
-        argv = ["--launch"]                       # double-clicking MTGO Replay.exe
+    if frozen() and not [a for a in argv if not a.startswith("-psn_")]:
+        # double-clicking the app: MTGO Replay.exe opens the viewer, the Mac app lives in the menu bar
+        argv = ["--menubar"] if sys.platform == "darwin" else ["--launch"]
     args = ap.parse_args(argv)
     args.out, args.data = args.out.expanduser(), args.data.expanduser()
     if args.apps_root or args.wine_prefix:
@@ -60,6 +63,11 @@ def main(argv=None):
     if args.serve:
         from .server import serve
         serve(args.out, args.data, args.port, not args.no_browser)
+        return
+
+    if args.menubar:
+        from .macapp import main as menubar
+        menubar(args.out, args.data, args.interval)
         return
 
     if args.launch:

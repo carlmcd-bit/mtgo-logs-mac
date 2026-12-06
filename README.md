@@ -37,6 +37,20 @@ py -m mtgo_replay --archive-only  # only save the mtgo.log snapshots (see below)
 
 Requires Python 3.10+ (no dependencies) on Windows. MTGO's folders are found automatically.
 
+### macOS app (menu bar)
+
+`MTGO Replay.app` runs the watcher and the viewer in the background and shows an icon in the menu
+bar (no Dock icon). Its menu shows whether it is watching and the last review written, and has
+*Open Viewer*, *Open Reviews Folder*, *Show Activity Log*, *Pause/Resume Watching* and *Quit*.
+It does not start at login; open it before MTGO so it can save `mtgo.log`.
+
+* Reviews go to `~/Documents/MTGO Replay`; data and caches to `~/Library/Application Support/MTGO Replay`.
+* Build it with `sh build_mac_app.sh` (Python 3.11+), or download it from the latest *mac-app* run
+  on the Actions tab (*Artifacts*). The build is for Apple Silicon Macs.
+* The app isn't signed yet, so macOS blocks the first launch: open it once, then go to
+  *System Settings → Privacy & Security* and click *Open Anyway*.
+* From source: `pip install rumps`, then `python3 -m mtgo_replay --menubar`.
+
 ### macOS (MTGO under Wine)
 
 On a Mac, MTGO runs inside a Wine prefix, for example the MTGO-Mac wrapper
