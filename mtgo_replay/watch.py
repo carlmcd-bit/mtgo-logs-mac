@@ -19,7 +19,7 @@ from pathlib import Path
 
 from . import __version__, clientlog, paths
 from .gamelog import read_match
-from .pipeline import Context, detect_me, process_match
+from .pipeline import Context, process_match
 
 log = logging.getLogger("mtgo_replay.watch")
 _MATCH_OVER = re.compile(r"wins the match \d+-\d+")
@@ -99,9 +99,8 @@ class Watcher:
                 stale.append(by_id[match_id])
         if not stale:
             return
-        if self.me is None:
-            self.me = detect_me(paths.game_log_files())
-        ctx = Context.load(self.out, self.data, self.me)
+        ctx = Context.load(self.out, self.data, files=paths.game_log_files())
+        self.me = ctx.me
         for f in stale:
             try:
                 process_match(ctx, read_match(f))
@@ -122,8 +121,6 @@ class Watcher:
         pending = [f for f in files if self.state.get(f.name) != f.stat().st_mtime]
         if not pending:
             return
-        if self.me is None:
-            self.me = detect_me(files)
         ctx = None
         for f in sorted(pending, key=lambda f: f.stat().st_mtime):
             mtime = f.stat().st_mtime
@@ -140,8 +137,9 @@ class Watcher:
                 continue
             if not (over or idle):
                 continue                               # match still in progress
-            if ctx is None:
-                ctx = Context.load(self.out, self.data, self.me)
+            if ctx is None:                            # who "me" is: re-checked with each batch, since
+                ctx = Context.load(self.out, self.data, files=files)   # mtgo.log may have named the user since
+                self.me = ctx.me
             out_dir = process_match(ctx, m)
             self.state[f.name] = mtime
             self.last_generated, self.generated_count = out_dir.name, self.generated_count + 1

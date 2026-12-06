@@ -9,7 +9,7 @@ from pathlib import Path
 from . import clientlog, paths
 from .gamelog import read_match
 from .launcher import data_home, frozen, launch, output_home
-from .pipeline import Context, detect_me, process_match
+from .pipeline import Context, process_match
 
 ROOT = Path(__file__).resolve().parent.parent
 # the installed app keeps its files in %LOCALAPPDATA%\MTGO Replay (macOS: ~/Library/Application Support
@@ -25,6 +25,7 @@ def main(argv=None):
                     help=f"output folder (default {DEFAULT_OUT}; env MTGO_REPLAY_OUT)")
     ap.add_argument("--data", type=Path, default=DEFAULT_DATA,
                     help=f"cache and archive folder (default {DEFAULT_DATA}; env MTGO_REPLAY_DATA)")
+    ap.add_argument("--me", help="your MTGO account name, if it is detected wrongly (env MTGO_PLAYER)")
     ap.add_argument("--apps-root", type=Path,
                     help="MTGO's Apps/2.0 folder, if it isn't found automatically (env MTGO_APPS_ROOT)")
     ap.add_argument("--wine-prefix", type=Path, action="append",
@@ -53,6 +54,8 @@ def main(argv=None):
         argv = ["--menubar"] if sys.platform == "darwin" else ["--launch"]
     args = ap.parse_args(argv)
     args.out, args.data = args.out.expanduser(), args.data.expanduser()
+    if args.me:
+        os.environ["MTGO_PLAYER"] = args.me          # read by pipeline.detect_me, also in the watcher
     if args.apps_root or args.wine_prefix:
         paths.configure(args.apps_root, args.wine_prefix)
     try:
@@ -89,7 +92,7 @@ def main(argv=None):
     files = paths.game_log_files()
     if not files:
         sys.exit("No Match_GameLog_*.dat files found. Looked in: " + paths.describe_roots())
-    ctx = Context.load(args.out, args.data, detect_me(files))
+    ctx = Context.load(args.out, args.data, files=files)
     print(f"Player detected: {ctx.me}  ·  {len(files)} match logs found  ·  {len(ctx.decks)} saved decks")
 
     matches = []

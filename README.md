@@ -50,6 +50,8 @@ It does not start at login; open it before MTGO so it can save `mtgo.log`.
 * The app isn't signed yet, so macOS blocks the first launch: open it once, then go to
   *System Settings → Privacy & Security* and click *Open Anyway*.
 * From source: `pip install rumps`, then `python3 -m mtgo_replay --menubar`.
+* Your account is read from `mtgo.log` (so start the app before MTGO). If reviews mix you up with
+  your opponent, run once with `--me YOUR_NAME` or set `MTGO_PLAYER`.
 
 ### macOS (MTGO under Wine)
 

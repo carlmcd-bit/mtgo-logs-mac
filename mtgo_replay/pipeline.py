@@ -1,6 +1,7 @@
 """Turn one match log into per-game .txt/.json reviews."""
 from __future__ import annotations
 
+import os
 import re
 from collections import Counter
 from dataclasses import dataclass
@@ -16,15 +17,31 @@ from .gamelog import Match
 from .render import write_game
 from .snapshots import apply_snapshots
 
-def detect_me(files) -> str | None:
-    """The account that appears in (almost) every match is the user."""
+def detect_me(files, client: clientlog.ClientData | None = None) -> str | None:
+    """Which player is the user, most reliable first:
+
+    1. MTGO_PLAYER (set by --me), when the user says so;
+    2. mtgo.log, which names the user's own account with the deck they played
+       ("Username: X Deck Used in Game ID ...");
+    3. the account that appears in the most match logs.  Only when it is a clear winner:
+       with just one or two matches both players appear equally often, and guessing
+       there swaps "me" and the opponent half the time.
+    """
+    named = os.environ.get("MTGO_PLAYER", "").strip()
+    if named:
+        return named
+    if client is not None and client.decks:
+        return Counter(user for user, _ in client.decks.values()).most_common(1)[0][0]
     seen = Counter()
     for f in files[:60]:
         try:
             seen.update(set(re.findall(r"@P@P(.+?) joined the game\.", f.read_bytes().decode("utf-8", "replace"))))
         except OSError:
             pass
-    return seen.most_common(1)[0][0] if seen else None
+    top = seen.most_common(2)
+    if not top or (len(top) == 2 and top[0][1] == top[1][1]):
+        return None
+    return top[0][0]
 
 
 _RESERVED = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10))}
@@ -46,21 +63,29 @@ class Context:
     me: str | None
 
     @classmethod
-    def load(cls, out: Path, data: Path, me: str | None) -> "Context":
+    def load(cls, out: Path, data: Path, me: str | None = None, files=()) -> "Context":
+        """With `me` None, the user is detected from the archived mtgo.log and the match `files`."""
         db = CardDB.load(data)
-        return cls(out, data, db, load_saved_decks(db), clientlog.load(data / "clientlogs"), me)
+        client = clientlog.load(data / "clientlogs")
+        if me is None:
+            me = detect_me(list(files), client)
+        return cls(out, data, db, load_saved_decks(db), client, me)
 
 
 def match_dir(out: Path, m: Match, me: str | None) -> Path:
-    """<date>_vs_<opponent>, reusing the folder already written for this match."""
-    for marker in out.glob("*/.match"):
-        if marker.read_text().strip() == m.match_id:
-            return marker.parent
+    """<date>_vs_<opponent>, reusing the folder already written for this match (renamed if the
+    opponent's name in it is wrong, e.g. written when "me" was detected wrongly)."""
     opp = next((p for p in m.players if p != me), "unknown")
     base = f"{m.start:%Y-%m-%d}_vs_{safe(opp)}"
+    existing = next((marker.parent for marker in out.glob("*/.match")
+                     if marker.read_text().strip() == m.match_id), None)
+    if existing is not None and re.fullmatch(re.escape(base) + r"(_\d+)?", existing.name):
+        return existing
     name, k = base, 2
     while (out / name).exists():
         name, k = f"{base}_{k}", k + 1
+    if existing is not None:
+        existing.rename(out / name)
     return out / name
 
 
