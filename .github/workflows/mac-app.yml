@@ -2,9 +2,11 @@ name: mac-app
 
 # Builds "MTGO Replay.app" on a Mac and checks that it starts. The zipped app is attached to the
 # run as an artifact (Actions → this run → Artifacts) so it can be downloaded and tried.
+# Pushing a tag like mac-v1.1.0 also publishes the zip on the Releases page (see the release job).
 on:
   push:
     branches: [main]
+    tags: ["mac-v*"]
   pull_request:
   workflow_dispatch:
 
@@ -65,3 +67,25 @@ jobs:
           name: MTGO-Replay-mac
           path: build/dist/MTGO-Replay-mac-*.zip
           if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/mac-v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: MTGO-Replay-mac
+          path: dist
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          version=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' mtgo_replay/__init__.py)
+          [ "$TAG" = "mac-v$version" ] || { echo "tag $TAG doesn't match the app version $version"; exit 1; }
+          gh release create "$TAG" dist/MTGO-Replay-mac-*.zip --verify-tag \
+            --title "MTGO Replay for Mac $version" --notes-file installer/mac-release-notes.md
