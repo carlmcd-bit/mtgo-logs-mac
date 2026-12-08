@@ -41,10 +41,13 @@ Requires Python 3.10+ (no dependencies) on Windows. MTGO's folders are found aut
 
 `MTGO Replay.app` runs the watcher and the viewer in the background and shows an icon in the menu
 bar (no Dock icon). Its menu shows whether it is watching and the last review written, and has
-*Open Viewer*, *Open Reviews Folder*, *Show Activity Log*, *Pause/Resume Watching* and *Quit*.
+*Open Viewer*, *Open Reviews Folder*, *Set Output Directory…*, *Show Activity Log*,
+*Pause/Resume Watching* and *Quit*.
 It does not start at login; open it before MTGO so it can save `mtgo.log`.
 
-* Reviews go to `~/Documents/MTGO Replay`; data and caches to `~/Library/Application Support/MTGO Replay`.
+* Reviews go to `~/Documents/MTGO Replay` unless you pick another folder with *Set Output Directory…*
+  (remembered, and offers to move the existing reviews there); data and caches go to
+  `~/Library/Application Support/MTGO Replay`.
 * Build it with `sh build_mac_app.sh` (Python 3.11+), or download it from the latest *mac-app* run
   on the Actions tab (*Artifacts*). The build is for Apple Silicon Macs.
 * The app isn't signed yet, so macOS blocks the first launch: open it once, then go to
@@ -74,6 +77,8 @@ found, all are scanned, most recently played first. If yours is somewhere else:
 Output and data folders: `--out` / `--data`, or `MTGO_REPLAY_OUT` / `MTGO_REPLAY_DATA`. From a source
 checkout they default to `output/` and `data/` here; the packaged Mac app will use
 `~/Documents/MTGO Replay` for reviews and `~/Library/Application Support/MTGO Replay` for its data.
+A folder chosen with the Mac app's *Set Output Directory…* is used by the command line too, unless
+`--out` or `MTGO_REPLAY_OUT` say otherwise.
 
 Start the watcher **before** MTGO so it can save `mtgo.log` (MTGO wipes it on every launch).
 

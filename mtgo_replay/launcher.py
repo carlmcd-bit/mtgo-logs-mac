@@ -36,6 +36,29 @@ def output_home() -> Path:
     return data_home() / "output"
 
 
+def saved_output(data: Path) -> Path | None:
+    """The reviews folder chosen in the Mac app (Set Output Directory…), or None."""
+    try:
+        folder = json.loads((data / "settings.json").read_text(encoding="utf-8")).get("output_folder")
+    except (OSError, ValueError, AttributeError):
+        return None
+    return Path(folder).expanduser() if isinstance(folder, str) and folder else None
+
+
+def save_output(data: Path, folder: Path):
+    """Remember the reviews folder for the next start (kept with the app's other data)."""
+    path = data / "settings.json"
+    try:
+        settings = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(settings, dict):
+            settings = {}
+    except (OSError, ValueError):
+        settings = {}
+    settings["output_folder"] = str(folder)
+    data.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(settings, indent=2), encoding="utf-8")
+
+
 def running_url(data: Path) -> str | None:
     """URL of our running viewer server, or None."""
     try:
