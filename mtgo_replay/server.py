@@ -17,6 +17,7 @@ visits can make their browser send requests to it.  So it
 from __future__ import annotations
 
 import json
+import logging
 import re
 import socketserver
 import threading
@@ -29,6 +30,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+log = logging.getLogger("mtgo_replay.server")
 VIEWER = Path(__file__).resolve().parent / "viewer"
 _TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml"}
 MAX_BODY = 1_000_000                      # bytes; notes and card-name lists are far smaller
@@ -97,6 +99,7 @@ class Scryfall:
     def __init__(self, cache_file: Path):
         self.file = cache_file
         self.lock = threading.Lock()
+        self.warned = False
         self.cache: dict[str, dict | None] = {}
         if cache_file.exists():
             try:
@@ -132,8 +135,11 @@ class Scryfall:
                         headers={"Content-Type": "application/json", "Accept": "application/json",
                                  "User-Agent": "mtgo-logs/1.0"})
                     data = json.load(urllib.request.urlopen(req, timeout=20))
-                except (urllib.error.URLError, TimeoutError, json.JSONDecodeError):
-                    break                                   # offline: text-only cards, retry next time
+                except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as e:
+                    if not self.warned:                     # offline: text-only cards, retry next time
+                        log.warning("Card images unavailable, could not reach Scryfall: %s", e)
+                        self.warned = True
+                    break
                 found = {}
                 for card in data.get("data", []):
                     faces = [card["name"]] + [f["name"] for f in card.get("card_faces", [])]

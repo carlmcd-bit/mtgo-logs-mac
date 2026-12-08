@@ -46,6 +46,10 @@ jobs:
           grep -q "Watching MTGO folders" "$log"
           port=$(sed -n 's/.*"port": \([0-9]*\).*/\1/p' ~/"Library/Application Support/MTGO Replay/data/server.json")
           curl -fsS "http://127.0.0.1:$port/api/ping"
+          # card images: the app looks them up on Scryfall over HTTPS
+          cards=$(curl -fsS -X POST -H "Content-Type: application/json" -d '["Island"]' "http://127.0.0.1:$port/api/cards")
+          echo "$cards"
+          echo "$cards" | grep -q '"small": "https://' || { echo "no card image URL"; cat "$log"; exit 1; }
           sleep 5
           pgrep -f "MTGO Replay.app/Contents/MacOS" > /dev/null
           pkill -f "MTGO Replay.app/Contents/MacOS" || true
