@@ -47,8 +47,12 @@ It does not start at login; open it before MTGO so it can save `mtgo.log`.
 * Reviews go to `~/Documents/MTGO Replay`; data and caches to `~/Library/Application Support/MTGO Replay`.
 * Build it with `sh build_mac_app.sh` (Python 3.11+), or download it from the latest *mac-app* run
   on the Actions tab (*Artifacts*). The build is for Apple Silicon Macs.
-* The app isn't signed yet, so macOS blocks the first launch: open it once, then go to
-  *System Settings → Privacy & Security* and click *Open Anyway*.
+* Unsigned builds are blocked by macOS on first launch: open it once, then go to
+  *System Settings → Privacy & Security* and click *Open Anyway*. Signed and notarized builds open
+  normally: set `MAC_SIGN_IDENTITY` (a *Developer ID Application* certificate in your keychain) and,
+  for notarization, `APPLE_ID`, `APPLE_APP_PASSWORD` (app-specific password) and `APPLE_TEAM_ID`
+  before running `build_mac_app.sh`. The *mac-app* workflow does the same when the repository has the
+  secrets listed at the top of `.github/workflows/mac-app.yml`.
 * From source: `pip install rumps`, then `python3 -m mtgo_replay --menubar`.
 * Your account is read from `mtgo.log` (so start the app before MTGO). If reviews mix you up with
   your opponent, run once with `--me YOUR_NAME` or set `MTGO_PLAYER`.
