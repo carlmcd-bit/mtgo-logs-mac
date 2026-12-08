@@ -38,7 +38,7 @@ jobs:
           # Like on a user's Mac, the Python the app was built with (and its OpenSSL certificate
           # folder) must not be there: the app has to bring everything it needs.
           .venv-build/bin/python -c "import ssl; print(ssl.OPENSSL_VERSION, ssl.get_default_verify_paths())"
-          for d in "$pythonLocation" /opt/homebrew/etc/openssl@3 /opt/homebrew/etc/ca-certificates \
+          for d in "$pythonLocation" /Library/Frameworks/Python.framework/Versions/*/etc/openssl /opt/homebrew/etc/openssl@3 /opt/homebrew/etc/ca-certificates \
                    /usr/local/etc/openssl@3 /usr/local/etc/ca-certificates; do
             [ -e "$d" ] && { echo "hiding $d"; sudo mv "$d" "$d.hidden"; }
           done
