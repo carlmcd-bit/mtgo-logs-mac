@@ -84,10 +84,11 @@ class Watcher:
         log.info("First start: %d existing match logs marked as already seen, %d recent ones will be generated",
                  len(self.state), len(recent))
 
-    def refresh_outdated(self, ctx: Context | None = None):
+    def refresh_outdated(self, ctx: Context | None = None, force: bool = False) -> int:
         """Regenerate reviews written by an older version (e.g. after an update), so old matches
         get the same improvements as new ones, and reviews written before we knew which player
-        is the user (or that guessed wrong)."""
+        is the user (or that guessed wrong).  With `force`, regenerate every review whose MTGO
+        log still exists.  Returns how many were regenerated."""
         by_id = {f.name[len("Match_GameLog_"):-len(".dat")]: f for f in paths.game_log_files()}
         headers = []
         for marker in self.out.glob("*/.match"):
@@ -99,21 +100,27 @@ class Watcher:
             if match_id in by_id:
                 headers.append((header, by_id[match_id]))
         if not headers:
-            return
+            return 0
         if ctx is None:
             ctx = Context.load(self.out, self.data, files=paths.game_log_files())
         self.me = ctx.me
         stale = [f for h, f in headers
-                 if h.get("app_version") != __version__ or (ctx.me and h.get("me") != ctx.me)]
+                 if force or h.get("app_version") != __version__ or (ctx.me and h.get("me") != ctx.me)]
         if not stale:
-            return
+            return 0
+        done = 0
         for f in stale:
             try:
                 process_match(ctx, read_match(f))
+                done += 1
             except Exception:
                 log.exception("Could not regenerate %s", f.name)
-        log.info("Regenerated %d review(s) (older version, or written before %s was known to be you)",
-                 len(stale), ctx.me or "the user")
+        if force:
+            log.info("Regenerated %d of %d review(s) on request", done, len(stale))
+        else:
+            log.info("Regenerated %d review(s) (older version, or written before %s was known to be you)",
+                     done, ctx.me or "the user")
+        return done
 
     def save_state(self):
         self.state_path.parent.mkdir(parents=True, exist_ok=True)
@@ -169,6 +176,10 @@ class BackgroundWatcher:
         self.watcher: Watcher | None = None
         self.error: str | None = None
         self._stop = threading.Event()
+        self._wake = threading.Event()                   # cuts the wait short (stop, regenerate)
+        self._regen_requested = False
+        self.regenerating = False
+        self.regen_result: str | None = None
         self._thread: threading.Thread | None = None
 
     @property
@@ -181,14 +192,39 @@ class BackgroundWatcher:
                 return                                   # already watching
             self._thread.join()                          # paused but still finishing a check
         self._stop.clear()
+        self._wake.clear()
         self._thread = threading.Thread(target=self._loop, name="mtgo-watcher", daemon=True)
         self._thread.start()
 
     def stop(self, timeout: float | None = 10):
         """Ask the loop to stop; waits for a check in progress to finish (up to `timeout`)."""
         self._stop.set()
+        self._wake.set()
         if self._thread is not None:
             self._thread.join(timeout)
+
+    def regenerate(self):
+        """Redo every review whose MTGO log still exists, in the watcher thread, as soon as it is
+        free (starting the watcher if it is paused)."""
+        self._regen_requested = True
+        self.regen_result = None
+        if self.running and not self._stop.is_set():
+            self._wake.set()
+        else:
+            self.start()
+
+    def _run_regenerate(self):
+        self._regen_requested = False
+        self.regenerating = True
+        try:
+            n = self.watcher.refresh_outdated(force=True)
+            self.regen_result = f"Regenerated {n} review{'' if n == 1 else 's'}"
+        except Exception as e:
+            log.exception("Error while regenerating reviews")
+            self.regen_result = "Could not regenerate reviews: see Show Activity Log"
+            self.error = str(e)
+        finally:
+            self.regenerating = False
 
     def _loop(self):
         if self.watcher is None:
@@ -206,13 +242,16 @@ class BackgroundWatcher:
                 return
         log.info("Watching MTGO folders every %ss (output: %s)", self.interval, self.out)
         while not self._stop.is_set():
+            if self._regen_requested:
+                self._run_regenerate()
             try:
                 self.watcher.tick()
                 self.error = None
             except Exception as e:
                 log.exception("Error while checking for new matches")
                 self.error = str(e)
-            self._stop.wait(self.interval)
+            self._wake.wait(self.interval)
+            self._wake.clear()
         log.info("Watcher paused")
 
 

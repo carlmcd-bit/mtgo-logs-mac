@@ -41,8 +41,11 @@ Requires Python 3.10+ (no dependencies) on Windows. MTGO's folders are found aut
 
 `MTGO Replay.app` runs the watcher and the viewer in the background and shows an icon in the menu
 bar (no Dock icon). Its menu shows whether it is watching and the last review written, and has
-*Open Viewer*, *Open Reviews Folder*, *Show Activity Log*, *Pause/Resume Watching* and *Quit*.
-It does not start at login; open it before MTGO so it can save `mtgo.log`.
+*Open Viewer*, *Open Reviews Folder*, *Show Activity Log*, *Regenerate All Reviews…*,
+*Pause/Resume Watching* and *Quit*. It does not start at login; open it before MTGO so it can save `mtgo.log`.
+
+* *Regenerate All Reviews…* converts every saved game again with the current version (tags and
+  notes are kept). Only games whose MTGO log (`Match_GameLog_*.dat`) still exists can be redone.
 
 * Reviews go to `~/Documents/MTGO Replay`; data and caches to `~/Library/Application Support/MTGO Replay`.
 * Build it with `sh build_mac_app.sh` (Python 3.11+), or download it from the latest *mac-app* run

@@ -173,6 +173,28 @@ class BackgroundWatcherTest(unittest.TestCase):
         self.assertTrue(self.wait_for(lambda: bw.error is None))
 
 
+    def test_regenerate_all_reviews(self):
+        bw = watch.BackgroundWatcher(self.tmp / "out", self.tmp / "data", interval=60)
+        self.addCleanup(bw.stop)
+        bw.start()
+        self.assertTrue(self.wait_for(lambda: bw.watcher is not None and bw.watcher.last_check))
+        write_dat(match_dir_in(self.apps) / "Match_GameLog_p.dat", "p", MATCH_START + MATCH_END)
+        bw._wake.set()                         # a check now rather than in 60 s
+        self.assertTrue(self.wait_for(lambda: bw.watcher.generated_count == 1))
+        review = next((self.tmp / "out").glob("*/game1.txt"))
+        review.write_text("old", encoding="utf-8")
+        bw.regenerate()                        # wakes the loop well before the 60 s interval
+        self.assertTrue(self.wait_for(lambda: bw.regen_result == "Regenerated 1 review"))
+        self.assertNotEqual(review.read_text(encoding="utf-8"), "old")
+        bw.stop()
+        self.assertFalse(bw.running)
+        review.write_text("old", encoding="utf-8")
+        bw.regenerate()                        # while paused: starts watching again and does it
+        self.assertTrue(self.wait_for(lambda: bw.regen_result is not None))
+        self.assertTrue(bw.running)
+        self.assertNotEqual(review.read_text(encoding="utf-8"), "old")
+
+
 class LoopTest(unittest.TestCase):
     """The real `--watch` process: it polls on its interval and only one copy runs."""
 

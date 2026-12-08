@@ -10,6 +10,7 @@ the web viewer in this one process, and shows a menu bar icon with:
     Open Viewer
     Open Reviews Folder
     Show Activity Log
+    Regenerate All Reviews…
     ---
     Pause Watching / Resume Watching
     ---
@@ -59,7 +60,11 @@ def status_lines(service: BackgroundWatcher) -> tuple[str, str]:
         status = "MTGO not found yet (is it installed?)"
     else:
         status = "Watching · last check " + time.strftime("%H:%M", time.localtime(w.last_check))
+    if service.regenerating or service._regen_requested:
+        status = "Regenerating reviews…"
     last = f"Last review: {w.last_generated}" if w and w.last_generated else "No new reviews yet"
+    if service.regen_result and not service.regenerating:
+        last = service.regen_result
     return status, last
 
 
@@ -78,7 +83,8 @@ class MenuBarApp(rumps.App):
             self.status_item, self.last_item, None,
             rumps.MenuItem("Open Viewer", callback=self.on_viewer),
             rumps.MenuItem("Open Reviews Folder", callback=self.on_reviews),
-            rumps.MenuItem("Show Activity Log", callback=self.on_log), None,
+            rumps.MenuItem("Show Activity Log", callback=self.on_log),
+            rumps.MenuItem("Regenerate All Reviews…", callback=self.on_regenerate), None,
             self.toggle_item, None,
             rumps.MenuItem(f"Quit {APP_NAME}", callback=self.on_quit, key="q"),
         ]
@@ -125,6 +131,17 @@ class MenuBarApp(rumps.App):
 
     def on_log(self, _):
         subprocess.run(["open", "-e", str(self.data / "watch.log")], check=False)
+
+    def on_regenerate(self, _):
+        if self.service.regenerating:
+            return
+        answer = rumps.alert(APP_NAME, "Convert all saved games again with this version of "
+                             f"{APP_NAME}? Each review is rewritten in place. Games whose MTGO "
+                             "log files are gone are left as they are.",
+                             ok="Regenerate", cancel="Cancel")
+        if answer == 1:
+            self.service.regenerate()
+            self.refresh()
 
     def on_quit(self, _):
         self.service.stop(timeout=5)

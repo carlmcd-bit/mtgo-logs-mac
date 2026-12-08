@@ -39,8 +39,9 @@ from mtgo_replay import macapp, watch       # noqa: E402
 
 
 class StatusTest(unittest.TestCase):
-    def service(self, running=True, error=None, **w):
-        s = mock.Mock(running=running, error=error)
+    def service(self, running=True, error=None, regenerating=False, regen_result=None, **w):
+        s = mock.Mock(running=running, error=error, regenerating=regenerating,
+                      _regen_requested=False, regen_result=regen_result)
         s.watcher = mock.Mock(**{"last_check": None, "mtgo_found": False, "last_generated": None, **w}) if w else None
         return s
 
@@ -53,6 +54,12 @@ class StatusTest(unittest.TestCase):
                                                         last_generated="2026-12-06_vs_Bob"))
         self.assertTrue(status.startswith("Watching · last check "))
         self.assertEqual(last, "Last review: 2026-12-06_vs_Bob")
+
+    def test_regenerate_status(self):
+        self.assertEqual(macapp.status_lines(self.service(regenerating=True, last_check=1.0))[0],
+                         "Regenerating reviews…")
+        self.assertEqual(macapp.status_lines(self.service(regen_result="Regenerated 3 reviews",
+                                                          last_check=1.0))[1], "Regenerated 3 reviews")
 
     def test_menu_bar_icon_is_found(self):
         self.assertIsNotNone(macapp.resource("menubar@2x.png"))
@@ -72,6 +79,14 @@ class AppTest(unittest.TestCase):
             app.refresh()
             self.assertEqual(app.status_item.title, "Paused")
             self.assertEqual(app.toggle_item.title, "Resume Watching")
+            with mock.patch.object(macapp.rumps, "alert", return_value=0), \
+                 mock.patch.object(app.service, "regenerate") as regen:
+                app.on_regenerate(None)                      # Cancel
+                regen.assert_not_called()
+            with mock.patch.object(macapp.rumps, "alert", return_value=1), \
+                 mock.patch.object(app.service, "regenerate") as regen:
+                app.on_regenerate(None)                      # Regenerate
+                regen.assert_called_once()
             with mock.patch.object(macapp.rumps, "quit_application") as quit_app:
                 app.on_quit(None)
                 quit_app.assert_called_once()
