@@ -2,11 +2,11 @@ name: mac-app
 
 # Builds "MTGO Replay.app" on a Mac and checks that it starts. The zipped app is attached to the
 # run as an artifact (Actions → this run → Artifacts) so it can be downloaded and tried.
-# Pushing a tag like mac-v1.1.0 also publishes the zip on the Releases page (see the release job).
+# On main, each new app version (mtgo_replay/__init__.py) is also published on the Releases page
+# as mac-v<version> (see the release job); later builds of the same version don't touch it.
 on:
   push:
     branches: [main]
-    tags: ["mac-v*"]
   pull_request:
   workflow_dispatch:
 
@@ -69,23 +69,36 @@ jobs:
           if-no-files-found: error
 
   release:
-    if: startsWith(github.ref, 'refs/tags/mac-v')
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
+      - name: Is this version released yet?
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' mtgo_replay/__init__.py)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if gh release view "mac-v$version" > /dev/null 2>&1; then
+            echo "mac-v$version is already released; nothing to do"
+            echo "new=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "new=true" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/download-artifact@v4
+        if: steps.check.outputs.new == 'true'
         with:
           name: MTGO-Replay-mac
           path: dist
       - name: Publish the release
+        if: steps.check.outputs.new == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
+          VERSION: ${{ steps.check.outputs.version }}
         run: |
-          version=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' mtgo_replay/__init__.py)
-          [ "$TAG" = "mac-v$version" ] || { echo "tag $TAG doesn't match the app version $version"; exit 1; }
-          gh release create "$TAG" dist/MTGO-Replay-mac-*.zip --verify-tag \
-            --title "MTGO Replay for Mac $version" --notes-file installer/mac-release-notes.md
+          gh release create "mac-v$VERSION" dist/MTGO-Replay-mac-*.zip --target "$GITHUB_SHA" \
+            --title "MTGO Replay for Mac $VERSION" --notes-file installer/mac-release-notes.md
