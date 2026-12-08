@@ -14,7 +14,7 @@ a = Analysis(
         (str(ROOT / "installer" / "menubar.png"), "."),
         (str(ROOT / "installer" / "menubar@2x.png"), "."),
     ],
-    hiddenimports=["mtgo_replay.macapp", "rumps"],
+    hiddenimports=["mtgo_replay.macapp", "rumps", "certifi"],   # certifi: HTTPS certificates for Scryfall
     excludes=["tkinter"],
 )
 pyz = PYZ(a.pure)

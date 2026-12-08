@@ -10,7 +10,8 @@ echo "Building MTGO Replay $version for macOS"
 # 1. isolated build environment; pinned, so a build tool update doesn't silently change the app
 [ -x .venv-build/bin/python ] || "$PY" -m venv .venv-build
 .venv-build/bin/python -m pip install --quiet --disable-pip-version-check \
-    "pyinstaller==6.22.3" "rumps==0.4.0" "pyobjc-core==13.1" "pyobjc-framework-Cocoa==13.1"
+    "pyinstaller==6.22.3" "rumps==0.4.0" "pyobjc-core==13.1" "pyobjc-framework-Cocoa==13.1" \
+    "certifi==2026.11.20"
 
 # 2. icons (app icon + menu bar glyph)
 .venv-build/bin/python installer/make_icon.py installer/icon.icns

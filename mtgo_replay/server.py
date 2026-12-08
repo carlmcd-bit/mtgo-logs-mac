@@ -20,6 +20,7 @@ import json
 import logging
 import re
 import socketserver
+import ssl
 import threading
 import time
 import urllib.error
@@ -93,6 +94,20 @@ class Library:
         return f if f.is_file() else None
 
 
+def https_context() -> ssl.SSLContext:
+    """TLS settings for the Scryfall lookup.
+
+    Python verifies HTTPS against the certificate folder of the OpenSSL it was built with. In a
+    packaged app (the Mac app) that folder is on the build machine, not the user's, so every lookup
+    failed and the viewer showed text-only cards. When certifi is there (the Mac app bundles it),
+    use its certificates instead."""
+    try:
+        import certifi
+    except ImportError:
+        return ssl.create_default_context()
+    return ssl.create_default_context(cafile=certifi.where())
+
+
 class Scryfall:
     """name -> {"small", "normal", "type_line", "oracle"} (None when Scryfall doesn't know it)."""
 
@@ -100,6 +115,7 @@ class Scryfall:
         self.file = cache_file
         self.lock = threading.Lock()
         self.warned = False
+        self.context: ssl.SSLContext | None = None
         self.cache: dict[str, dict | None] = {}
         if cache_file.exists():
             try:
@@ -134,7 +150,9 @@ class Scryfall:
                         "https://api.scryfall.com/cards/collection", data=json.dumps({"identifiers": ids}).encode(),
                         headers={"Content-Type": "application/json", "Accept": "application/json",
                                  "User-Agent": "mtgo-logs/1.0"})
-                    data = json.load(urllib.request.urlopen(req, timeout=20))
+                    if self.context is None:
+                        self.context = https_context()
+                    data = json.load(urllib.request.urlopen(req, timeout=20, context=self.context))
                 except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as e:
                     if not self.warned:                     # offline: text-only cards, retry next time
                         log.warning("Card images unavailable, could not reach Scryfall: %s", e)
