@@ -316,14 +316,16 @@ class _Server(ThreadingHTTPServer):
         self.server_name, self.server_port = self.server_address[:2]
 
 
-def _handler(out: Path, data: Path):
-    return make_handler(Library(out), Scryfall(data / "scryfall.json"), Notes(data / "notes.json"))
+def _handler(out: Path, data: Path, library: Library | None = None):
+    return make_handler(library or Library(out), Scryfall(data / "scryfall.json"), Notes(data / "notes.json"))
 
 
-def start_in_background(out: Path, data: Path, first_port: int = 8765) -> int:
-    """Serve the viewer from a daemon thread on the first free port; record it in data/server.json."""
+def start_in_background(out: Path, data: Path, first_port: int = 8765, library: Library | None = None) -> int:
+    """Serve the viewer from a daemon thread on the first free port; record it in data/server.json.
+
+    Pass `library` to keep a handle on it (the Mac app points it at a new reviews folder)."""
     import os
-    handler = _handler(out, data)
+    handler = _handler(out, data, library)
     for port in range(first_port, first_port + 20):
         try:
             server = _Server(("127.0.0.1", port), handler)
