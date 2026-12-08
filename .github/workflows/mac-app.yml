@@ -35,6 +35,9 @@ jobs:
       - name: Start the app and check it keeps running
         run: |
           log=~/"Library/Application Support/MTGO Replay/data/watch.log"
+          # Like on a user's Mac, the Python the app was built with (and its OpenSSL certificate
+          # folder) must not be there: the app has to bring everything it needs.
+          sudo mv "$pythonLocation" "$pythonLocation.hidden"
           open "build/dist/MTGO Replay.app"
           for i in $(seq 30); do
             grep -q "Viewer available" "$log" 2>/dev/null && grep -q "Watching MTGO folders" "$log" && break
