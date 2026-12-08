@@ -20,7 +20,35 @@ echo "Building MTGO Replay $version for macOS"
 .venv-build/bin/python -m PyInstaller --noconfirm --clean --log-level WARN \
     --distpath build/dist --workpath build/work installer/mtgo-replay-mac.spec
 
-# 4. a zip that keeps the bundle intact (ditto, not zip)
-rm -f "build/dist/MTGO-Replay-mac-$version.zip"
-ditto -c -k --keepParent "build/dist/MTGO Replay.app" "build/dist/MTGO-Replay-mac-$version.zip"
-echo "Done: build/dist/MTGO Replay.app and build/dist/MTGO-Replay-mac-$version.zip"
+app="build/dist/MTGO Replay.app"
+zip="build/dist/MTGO-Replay-mac-$version.zip"
+
+# 4. signed builds: check the signature, then have Apple notarize the app and staple the ticket,
+#    so it opens without Gatekeeper warnings. Needs MAC_SIGN_IDENTITY (see the spec) and, for
+#    notarization, APPLE_ID, APPLE_APP_PASSWORD (an app-specific password) and APPLE_TEAM_ID.
+if [ -n "${MAC_SIGN_IDENTITY:-}" ]; then
+    codesign --verify --deep --strict --verbose=2 "$app"
+    if [ -n "${APPLE_ID:-}" ] && [ -n "${APPLE_APP_PASSWORD:-}" ] && [ -n "${APPLE_TEAM_ID:-}" ]; then
+        rm -f "$zip"
+        ditto -c -k --keepParent "$app" "$zip"
+        echo "Notarizing (usually a few minutes)..."
+        xcrun notarytool submit "$zip" --apple-id "$APPLE_ID" --password "$APPLE_APP_PASSWORD" \
+            --team-id "$APPLE_TEAM_ID" --wait --timeout 30m --output-format json > build/notary.json \
+            || { cat build/notary.json; exit 1; }
+        cat build/notary.json
+        if ! grep -q '"status" *: *"Accepted"' build/notary.json; then
+            id=$(sed -n 's/.*"id" *: *"\([^"]*\)".*/\1/p' build/notary.json)
+            xcrun notarytool log "$id" --apple-id "$APPLE_ID" --password "$APPLE_APP_PASSWORD" --team-id "$APPLE_TEAM_ID"
+            exit 1
+        fi
+        xcrun stapler staple "$app"
+        spctl --assess --type execute --verbose=2 "$app"
+    else
+        echo "Signed but not notarized (APPLE_ID / APPLE_APP_PASSWORD / APPLE_TEAM_ID not set)"
+    fi
+fi
+
+# 5. a zip that keeps the bundle intact (ditto, not zip)
+rm -f "$zip"
+ditto -c -k --keepParent "$app" "$zip"
+echo "Done: $app and $zip"
