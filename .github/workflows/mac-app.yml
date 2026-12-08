@@ -1,0 +1,67 @@
+name: mac-app
+
+# Builds "MTGO Replay.app" on a Mac and checks that it starts. The zipped app is attached to the
+# run as an artifact (Actions → this run → Artifacts) so it can be downloaded and tried.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Build the app
+        run: sh build_mac_app.sh
+      - name: Menu bar app tests (real rumps)
+        run: .venv-build/bin/python -m unittest tests.test_macapp -v
+        env:
+          PYTHONPATH: tests
+      - name: Check the bundle
+        run: |
+          app="build/dist/MTGO Replay.app"
+          plutil -p "$app/Contents/Info.plist" | grep -E 'LSUIElement|CFBundleShortVersionString|CFBundleIconFile'
+          plutil -extract LSUIElement raw "$app/Contents/Info.plist" | grep -qx true
+          "$app/Contents/MacOS/MTGO Replay" --help > /dev/null
+          file "$app/Contents/MacOS/MTGO Replay"
+      - name: Start the app and check it keeps running
+        run: |
+          log=~/"Library/Application Support/MTGO Replay/data/watch.log"
+          # Like on a user's Mac, the Python the app was built with (and its OpenSSL certificate
+          # folder) must not be there: the app has to bring everything it needs.
+          .venv-build/bin/python -c "import ssl; print(ssl.OPENSSL_VERSION, ssl.get_default_verify_paths())"
+          for d in "$pythonLocation" /Library/Frameworks/Python.framework/Versions/*/etc/openssl /opt/homebrew/etc/openssl@3 /opt/homebrew/etc/ca-certificates \
+                   /usr/local/etc/openssl@3 /usr/local/etc/ca-certificates; do
+            [ -e "$d" ] && { echo "hiding $d"; sudo mv "$d" "$d.hidden"; }
+          done
+          open "build/dist/MTGO Replay.app"
+          for i in $(seq 30); do
+            grep -q "Viewer available" "$log" 2>/dev/null && grep -q "Watching MTGO folders" "$log" && break
+            sleep 2
+          done
+          cat "$log"
+          pid=$(pgrep -f "MTGO Replay.app/Contents/MacOS") || { echo "app is not running"; exit 1; }
+          grep -q "Viewer available" "$log" || { sample "$pid" 3 2>/dev/null | head -150; exit 1; }
+          grep -q "Watching MTGO folders" "$log"
+          port=$(sed -n 's/.*"port": \([0-9]*\).*/\1/p' ~/"Library/Application Support/MTGO Replay/data/server.json")
+          curl -fsS "http://127.0.0.1:$port/api/ping"
+          # card images: the app looks them up on Scryfall over HTTPS
+          cards=$(curl -fsS -X POST -H "Content-Type: application/json" -d '["Island"]' "http://127.0.0.1:$port/api/cards")
+          echo "$cards"
+          echo "$cards" | grep -q '"small": "https://' || { echo "no card image URL"; cat "$log"; exit 1; }
+          sleep 5
+          pgrep -f "MTGO Replay.app/Contents/MacOS" > /dev/null
+          pkill -f "MTGO Replay.app/Contents/MacOS" || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MTGO-Replay-mac
+          path: build/dist/MTGO-Replay-mac-*.zip
+          if-no-files-found: error

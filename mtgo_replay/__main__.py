@@ -9,7 +9,7 @@ from pathlib import Path
 from . import clientlog, paths
 from .gamelog import read_match
 from .launcher import data_home, frozen, launch, output_home
-from .pipeline import Context, detect_me, process_match
+from .pipeline import Context, process_match
 
 ROOT = Path(__file__).resolve().parent.parent
 # the installed app keeps its files in %LOCALAPPDATA%\MTGO Replay (macOS: ~/Library/Application Support
@@ -25,11 +25,12 @@ def main(argv=None):
                     help=f"output folder (default {DEFAULT_OUT}; env MTGO_REPLAY_OUT)")
     ap.add_argument("--data", type=Path, default=DEFAULT_DATA,
                     help=f"cache and archive folder (default {DEFAULT_DATA}; env MTGO_REPLAY_DATA)")
+    ap.add_argument("--me", help="your MTGO account name, if it is detected wrongly (env MTGO_PLAYER)")
     ap.add_argument("--apps-root", type=Path,
                     help="MTGO's Apps/2.0 folder, if it isn't found automatically (env MTGO_APPS_ROOT)")
     ap.add_argument("--wine-prefix", type=Path, action="append",
                     help="macOS/Linux: Wine prefix MTGO runs in, or a folder of prefixes; repeatable "
-                         "(env MTGO_WINE_PREFIX; default: MTGO-Mac, CrossOver and ~/.wine are searched)")
+                         "(env MTGO_WINE_PREFIX; default: MTGO-Mac, CrossOver and ~/.wine* are searched)")
     ap.add_argument("--match", help="process only the match whose id starts with this")
     ap.add_argument("--archive-only", action="store_true",
                     help="only save MTGO's client-log snapshots, generate nothing")
@@ -45,11 +46,16 @@ def main(argv=None):
                     help="watcher + web viewer in one process, no window (what the installed app runs)")
     ap.add_argument("--launch", action="store_true",
                     help="start the background process if needed and open the viewer (the app's double-click)")
+    ap.add_argument("--menubar", action="store_true",
+                    help="macOS: run as a menu bar app (watcher + viewer; needs `pip install rumps`)")
     argv = sys.argv[1:] if argv is None else argv
-    if frozen() and not argv:
-        argv = ["--launch"]                       # double-clicking MTGO Replay.exe
+    if frozen() and not [a for a in argv if not a.startswith("-psn_")]:
+        # double-clicking the app: MTGO Replay.exe opens the viewer, the Mac app lives in the menu bar
+        argv = ["--menubar"] if sys.platform == "darwin" else ["--launch"]
     args = ap.parse_args(argv)
     args.out, args.data = args.out.expanduser(), args.data.expanduser()
+    if args.me:
+        os.environ["MTGO_PLAYER"] = args.me          # read by pipeline.detect_me, also in the watcher
     if args.apps_root or args.wine_prefix:
         paths.configure(args.apps_root, args.wine_prefix)
     try:
@@ -60,6 +66,11 @@ def main(argv=None):
     if args.serve:
         from .server import serve
         serve(args.out, args.data, args.port, not args.no_browser)
+        return
+
+    if args.menubar:
+        from .macapp import main as menubar
+        menubar(args.out, args.data, args.interval)
         return
 
     if args.launch:
@@ -81,7 +92,7 @@ def main(argv=None):
     files = paths.game_log_files()
     if not files:
         sys.exit("No Match_GameLog_*.dat files found. Looked in: " + paths.describe_roots())
-    ctx = Context.load(args.out, args.data, detect_me(files))
+    ctx = Context.load(args.out, args.data, files=files)
     print(f"Player detected: {ctx.me}  ·  {len(files)} match logs found  ·  {len(ctx.decks)} saved decks")
 
     matches = []

@@ -13,18 +13,19 @@ import json
 import logging
 import re
 import sys
+import threading
 import time
 from pathlib import Path
 
 from . import __version__, clientlog, paths
 from .gamelog import read_match
-from .pipeline import Context, detect_me, process_match
+from .pipeline import Context, process_match
 
 log = logging.getLogger("mtgo_replay.watch")
 _MATCH_OVER = re.compile(r"wins the match \d+-\d+")
 
 
-def _setup_logging(data: Path):
+def setup_logging(data: Path):
     data.mkdir(parents=True, exist_ok=True)
     handlers = [logging.FileHandler(data / "watch.log", encoding="utf-8")]
     if sys.stderr is not None:          # pythonw has no console
@@ -33,7 +34,7 @@ def _setup_logging(data: Path):
                         handlers=handlers)
 
 
-def _single_instance(lock_path: Path):
+def single_instance(lock_path: Path):
     """Keep an exclusive lock for the life of the process; None if another watcher holds it.
 
     The OS drops the lock when the process exits (even if it crashes), so a stale lock file
@@ -61,6 +62,11 @@ class Watcher:
         self.state_path = data / "watch_state.json"
         self.state: dict[str, float] = {}
         self.me: str | None = None
+        # status, for the Mac menu bar app
+        self.last_check: float | None = None
+        self.mtgo_found = False
+        self.last_generated: str | None = None
+        self.generated_count = 0
 
     def load_state(self):
         if self.state_path.exists():
@@ -78,44 +84,51 @@ class Watcher:
         log.info("First start: %d existing match logs marked as already seen, %d recent ones will be generated",
                  len(self.state), len(recent))
 
-    def refresh_outdated(self):
+    def refresh_outdated(self, ctx: Context | None = None):
         """Regenerate reviews written by an older version (e.g. after an update), so old matches
-        get the same improvements as new ones."""
+        get the same improvements as new ones, and reviews written before we knew which player
+        is the user (or that guessed wrong)."""
         by_id = {f.name[len("Match_GameLog_"):-len(".dat")]: f for f in paths.game_log_files()}
-        stale = []
+        headers = []
         for marker in self.out.glob("*/.match"):
             try:
                 header = json.loads((marker.parent / "game1.json").read_text(encoding="utf-8"))["header"]
             except (OSError, ValueError, KeyError):
                 continue
             match_id = marker.read_text().strip()
-            if header.get("app_version") != __version__ and match_id in by_id:
-                stale.append(by_id[match_id])
+            if match_id in by_id:
+                headers.append((header, by_id[match_id]))
+        if not headers:
+            return
+        if ctx is None:
+            ctx = Context.load(self.out, self.data, files=paths.game_log_files())
+        self.me = ctx.me
+        stale = [f for h, f in headers
+                 if h.get("app_version") != __version__ or (ctx.me and h.get("me") != ctx.me)]
         if not stale:
             return
-        if self.me is None:
-            self.me = detect_me(paths.game_log_files())
-        ctx = Context.load(self.out, self.data, self.me)
         for f in stale:
             try:
                 process_match(ctx, read_match(f))
             except Exception:
                 log.exception("Could not regenerate %s", f.name)
-        log.info("Regenerated %d review(s) written by an older version", len(stale))
+        log.info("Regenerated %d review(s) (older version, or written before %s was known to be you)",
+                 len(stale), ctx.me or "the user")
 
     def save_state(self):
+        self.state_path.parent.mkdir(parents=True, exist_ok=True)
         self.state_path.write_text(json.dumps(self.state), encoding="utf-8")
 
     def tick(self):
+        self.last_check = time.time()
+        self.mtgo_found = bool(paths.apps_roots())
         for p in clientlog.archive(self.data / "clientlogs"):
             log.info("Saved MTGO snapshots: %s", p.name)
         files = paths.game_log_files()
         pending = [f for f in files if self.state.get(f.name) != f.stat().st_mtime]
         if not pending:
             return
-        if self.me is None:
-            self.me = detect_me(files)
-        ctx = None
+        ctx, me_before = None, self.me
         for f in sorted(pending, key=lambda f: f.stat().st_mtime):
             mtime = f.stat().st_mtime
             idle = time.time() - mtime >= self.idle
@@ -131,20 +144,84 @@ class Watcher:
                 continue
             if not (over or idle):
                 continue                               # match still in progress
-            if ctx is None:
-                ctx = Context.load(self.out, self.data, self.me)
+            if ctx is None:                            # who "me" is: re-checked with each batch, since
+                ctx = Context.load(self.out, self.data, files=files)   # mtgo.log may have named the user since
+                self.me = ctx.me
             out_dir = process_match(ctx, m)
             self.state[f.name] = mtime
+            self.last_generated, self.generated_count = out_dir.name, self.generated_count + 1
             log.info("Generated %s (%d game%s)", out_dir.name, len(m.games), "s" if len(m.games) > 1 else "")
         self.save_state()
+        if ctx is not None and ctx.me and ctx.me != me_before:
+            log.info("You are %s; fixing earlier reviews", ctx.me)
+            self.refresh_outdated(ctx)
+
+
+class BackgroundWatcher:
+    """The watcher loop in a thread that can be stopped and started again (the Mac menu bar app).
+
+    The caller holds the single-instance lock and starts the viewer server."""
+
+    def __init__(self, out: Path, data: Path, interval: float = 30, idle_minutes: float = 10,
+                 first_batch: int = 0):
+        self.out, self.data, self.interval = out, data, interval
+        self.idle_minutes, self.first_batch = idle_minutes, first_batch
+        self.watcher: Watcher | None = None
+        self.error: str | None = None
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+
+    @property
+    def running(self) -> bool:
+        return self._thread is not None and self._thread.is_alive()
+
+    def start(self):
+        if self._thread is not None and self._thread.is_alive():
+            if not self._stop.is_set():
+                return                                   # already watching
+            self._thread.join()                          # paused but still finishing a check
+        self._stop.clear()
+        self._thread = threading.Thread(target=self._loop, name="mtgo-watcher", daemon=True)
+        self._thread.start()
+
+    def stop(self, timeout: float | None = 10):
+        """Ask the loop to stop; waits for a check in progress to finish (up to `timeout`)."""
+        self._stop.set()
+        if self._thread is not None:
+            self._thread.join(timeout)
+
+    def _loop(self):
+        if self.watcher is None:
+            try:
+                w = Watcher(self.out, self.data, self.idle_minutes, self.first_batch)
+                w.load_state()
+                try:
+                    w.refresh_outdated()
+                except Exception:
+                    log.exception("Error while regenerating older reviews")
+                self.watcher = w
+            except Exception as e:
+                log.exception("Could not start watching")
+                self.error = str(e)
+                return
+        log.info("Watching MTGO folders every %ss (output: %s)", self.interval, self.out)
+        while not self._stop.is_set():
+            try:
+                self.watcher.tick()
+                self.error = None
+            except Exception as e:
+                log.exception("Error while checking for new matches")
+                self.error = str(e)
+            self._stop.wait(self.interval)
+        log.info("Watcher paused")
 
 
 def run(out: Path, data: Path, interval: float = 30, idle_minutes: float = 10,
         with_server: bool = False, first_batch: int = 0):
     """The watcher loop. With `with_server` the web viewer is served from the same process
     (that is what the installed app runs in the background)."""
-    _setup_logging(data)
-    lock = _single_instance(data / "watch.lock")
+    setup_logging(data)
+    lock = single_instance(data / "watch.lock")
     if lock is None:
         log.info("Another watcher is already running; exiting.")
         return
@@ -169,3 +246,4 @@ def run(out: Path, data: Path, interval: float = 30, idle_minutes: float = 10,
     except BaseException as e:            # Ctrl+C, shutdown... leave a trace of why it stopped
         log.info("Watcher stopped (%s)", type(e).__name__)
         raise
+

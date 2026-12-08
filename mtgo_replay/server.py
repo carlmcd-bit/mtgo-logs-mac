@@ -17,7 +17,10 @@ visits can make their browser send requests to it.  So it
 from __future__ import annotations
 
 import json
+import logging
 import re
+import socketserver
+import ssl
 import threading
 import time
 import urllib.error
@@ -28,6 +31,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+log = logging.getLogger("mtgo_replay.server")
 VIEWER = Path(__file__).resolve().parent / "viewer"
 _TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml"}
 MAX_BODY = 1_000_000                      # bytes; notes and card-name lists are far smaller
@@ -90,12 +94,28 @@ class Library:
         return f if f.is_file() else None
 
 
+def https_context() -> ssl.SSLContext:
+    """TLS settings for the Scryfall lookup.
+
+    Python verifies HTTPS against the certificate folder of the OpenSSL it was built with. In a
+    packaged app (the Mac app) that folder is on the build machine, not the user's, so every lookup
+    failed and the viewer showed text-only cards. When certifi is there (the Mac app bundles it),
+    use its certificates instead."""
+    try:
+        import certifi
+    except ImportError:
+        return ssl.create_default_context()
+    return ssl.create_default_context(cafile=certifi.where())
+
+
 class Scryfall:
     """name -> {"small", "normal", "type_line", "oracle"} (None when Scryfall doesn't know it)."""
 
     def __init__(self, cache_file: Path):
         self.file = cache_file
         self.lock = threading.Lock()
+        self.warned = False
+        self.context: ssl.SSLContext | None = None
         self.cache: dict[str, dict | None] = {}
         if cache_file.exists():
             try:
@@ -130,9 +150,14 @@ class Scryfall:
                         "https://api.scryfall.com/cards/collection", data=json.dumps({"identifiers": ids}).encode(),
                         headers={"Content-Type": "application/json", "Accept": "application/json",
                                  "User-Agent": "mtgo-logs/1.0"})
-                    data = json.load(urllib.request.urlopen(req, timeout=20))
-                except (urllib.error.URLError, TimeoutError, json.JSONDecodeError):
-                    break                                   # offline: text-only cards, retry next time
+                    if self.context is None:
+                        self.context = https_context()
+                    data = json.load(urllib.request.urlopen(req, timeout=20, context=self.context))
+                except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as e:
+                    if not self.warned:                     # offline: text-only cards, retry next time
+                        log.warning("Card images unavailable, could not reach Scryfall: %s", e)
+                        self.warned = True
+                    break
                 found = {}
                 for card in data.get("data", []):
                     faces = [card["name"]] + [f["name"] for f in card.get("card_faces", [])]
@@ -283,6 +308,12 @@ class _Server(ThreadingHTTPServer):
     # without it a busy port fails and we move on to the next one
     allow_reuse_address = False
     daemon_threads = True
+
+    def server_bind(self):
+        # HTTPServer.server_bind also calls socket.getfqdn("127.0.0.1"), a reverse DNS lookup that
+        # can stall for tens of seconds on macOS; the name is only used for logging, so skip it
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
 
 
 def _handler(out: Path, data: Path):
