@@ -1,70 +1,66 @@
-# MTGO Replay Logs
+# MTGO Replay for Mac
 
 For every Magic Online game, writes an **action-by-action** log with the board state after each
 action: permanents (with counters and attackers), graveyards, exile, life totals, hand/library
-counts, known cards in hand and the stack.
+counts, known cards in hand and the stack. A web viewer lets you step through each game.
+
+This is a macOS fork of [SrLluvia/mtgo-logs](https://github.com/SrLluvia/mtgo-logs), which is
+made for Windows. It adds a menu bar app and finds MTGO inside the Wine wrapper it runs in on a Mac
+(for example MTGO-Mac or CrossOver). For the Windows
+installer, use the original project.
 
 ## Install (no Python needed)
 
-Download `MTGO-Replay-Setup-<version>.exe` from the
-[Releases page](https://github.com/SrLluvia/mtgo-logs/releases) and run it. Windows SmartScreen may
-say *"Windows protected your PC"* the first time because the installer isn't code-signed: click
-*More info* → *Run anyway*.
+1. Download `MTGO-Replay-mac-<version>.zip` from the
+   [Releases page](https://github.com/carlmcd-bit/mtgo-logs-mac/releases) (under *Assets*).
+2. Double-click it to unzip, then drag **MTGO Replay** into your Applications folder.
+3. Open it. The app isn't signed yet, so the first time macOS blocks it: click *Done*, open
+   *System Settings → Privacy & Security*, scroll down and click *Open Anyway*.
+4. An icon appears in the menu bar (no window and no Dock icon). Allow access to Documents if asked.
 
-* No administrator rights needed; it installs for your user only.
-* **Start with Windows** (checked by default): a background process keeps saving MTGO's exact game
-  data and writes the reviews of each match when it ends.
-* Double-click **MTGO Replay** (desktop / Start menu) to open the viewer in your browser. The first
-  time, your 10 most recent matches are generated, and the page fills in by itself.
-* Reviews, notes and caches live in `%LOCALAPPDATA%\MTGO Replay` (Start menu → *Reviews folder*).
-* Uninstall from *Settings → Apps*: it stops the background process and asks whether to delete your
-  reviews and notes too.
+Needs a Mac with Apple silicon (M1 or newer) and MTGO running under Wine.
 
-MTGO's folders and your player name are detected automatically.
+**Open the app before MTGO** so it can save `mtgo.log`, which MTGO erases every time it starts. The app
+does not start at login by itself; to have it do so, add it in *System Settings → General → Login Items*.
+
+### The menu bar app
+
+The menu shows whether the app is watching and the last review it wrote, and has:
+
+* *Open Viewer*: the web viewer in your browser (see [Web viewer](#web-viewer)).
+* *Open Reviews Folder*: reviews are saved in `~/Documents/MTGO Replay`.
+* *Set Output Directory…*: save reviews somewhere else. The choice is remembered, and the app offers
+  to move your existing reviews there.
+* *Show Activity Log*, *Pause/Resume Watching* and *Quit*.
+
+Data and caches (notes, card database, saved `mtgo.log` snapshots) live in
+`~/Library/Application Support/MTGO Replay`.
+
+MTGO's folders and your player name are detected automatically. If reviews mix you up with your
+opponent, quit the app and run it once from Terminal with your MTGO name:
+
+```
+"/Applications/MTGO Replay.app/Contents/MacOS/MTGO Replay" --me YOUR_NAME
+```
+
+(or set the `MTGO_PLAYER` environment variable).
 
 ## Usage from source
 
-
-
-Double-click `generate_logs.bat`, or from a terminal in this folder:
-
-```
-py -m mtgo_replay                 # the 10 most recent matches
-py -m mtgo_replay --last 25       # the 25 most recent
-py -m mtgo_replay --match 78a8    # only the match whose id starts with 78a8
-py -m mtgo_replay --archive-only  # only save the mtgo.log snapshots (see below)
-```
-
-Requires Python 3.10+ (no dependencies) on Windows. MTGO's folders are found automatically.
-
-### macOS app (menu bar)
-
-`MTGO Replay.app` runs the watcher and the viewer in the background and shows an icon in the menu
-bar (no Dock icon). Its menu shows whether it is watching and the last review written, and has
-*Open Viewer*, *Open Reviews Folder*, *Set Output Directory…*, *Show Activity Log*,
-*Pause/Resume Watching* and *Quit*.
-It does not start at login; open it before MTGO so it can save `mtgo.log`.
-
-* Reviews go to `~/Documents/MTGO Replay` unless you pick another folder with *Set Output Directory…*
-  (remembered, and offers to move the existing reviews there); data and caches go to
-  `~/Library/Application Support/MTGO Replay`.
-* Build it with `sh build_mac_app.sh` (Python 3.11+), or download it from the latest *mac-app* run
-  on the Actions tab (*Artifacts*). The build is for Apple Silicon Macs.
-* The app isn't signed yet, so macOS blocks the first launch: open it once, then go to
-  *System Settings → Privacy & Security* and click *Open Anyway*.
-* From source: `pip install rumps`, then `python3 -m mtgo_replay --menubar`.
-* Your account is read from `mtgo.log` (so start the app before MTGO). If reviews mix you up with
-  your opponent, run once with `--me YOUR_NAME` or set `MTGO_PLAYER`.
-
-### macOS (MTGO under Wine)
-
-On a Mac, MTGO runs inside a Wine prefix, for example the MTGO-Mac wrapper
-(`~/Library/Application Support/MTGO-Mac/prefix-*`). Run the same commands with `python3` instead of `py`:
+Needs Python 3.10+ (no dependencies; the menu bar app also needs `pip install rumps`). From a
+Terminal in this folder:
 
 ```
-python3 -m mtgo_replay            # the 10 most recent matches
-python3 -m mtgo_replay --watch    # automatic mode (see below)
+python3 -m mtgo_replay                 # the 10 most recent matches
+python3 -m mtgo_replay --last 25       # the 25 most recent
+python3 -m mtgo_replay --match 78a8    # only the match whose id starts with 78a8
+python3 -m mtgo_replay --archive-only  # only save the mtgo.log snapshots (see below)
+python3 -m mtgo_replay --watch         # automatic mode (see below)
+python3 -m mtgo_replay --serve         # the web viewer
+python3 -m mtgo_replay --menubar       # the menu bar app
 ```
+
+### Where MTGO is found
 
 MTGO's folders are found by searching the MTGO-Mac and CrossOver prefixes and `~/.wine*` for
 `drive_c/users/*/AppData/Local/Apps/2.0`, whatever the prefix and user are called. If several are
@@ -74,53 +70,41 @@ found, all are scanned, most recently played first. If yours is somewhere else:
   prefixes. Repeat the option for several.
 * `--apps-root PATH` (or `MTGO_APPS_ROOT`): MTGO's `Apps/2.0` folder itself.
 
-Output and data folders: `--out` / `--data`, or `MTGO_REPLAY_OUT` / `MTGO_REPLAY_DATA`. From a source
-checkout they default to `output/` and `data/` here; the packaged Mac app will use
-`~/Documents/MTGO Replay` for reviews and `~/Library/Application Support/MTGO Replay` for its data.
-A folder chosen with the Mac app's *Set Output Directory…* is used by the command line too, unless
-`--out` or `MTGO_REPLAY_OUT` say otherwise.
+### Output and data folders
 
-Start the watcher **before** MTGO so it can save `mtgo.log` (MTGO wipes it on every launch).
+`--out` / `--data`, or `MTGO_REPLAY_OUT` / `MTGO_REPLAY_DATA`. From a source checkout they default to
+`output/` and `data/` in this folder; the app uses `~/Documents/MTGO Replay` and
+`~/Library/Application Support/MTGO Replay`. A folder chosen with the app's *Set Output Directory…*
+is used by the command line too, unless `--out` or `MTGO_REPLAY_OUT` say otherwise.
 
 ## Automatic mode
 
-```
-py -m mtgo_replay --watch         # or double-click watch.bat (with a console)
-```
-
-`watch_mtgo.pyw` does the same without a window (handy to start with Windows). Every 30 s it:
+This is what the menu bar app runs. From source: `python3 -m mtgo_replay --watch`. Every 30 s it:
 
 * saves the `mtgo.log` snapshots before MTGO erases them,
 * looks for new or changed matches (including new folders MTGO creates when it updates),
 * once a match is over ("wins the match", or 10 minutes without changes if someone disconnects),
-  writes its logs to `output/`.
+  writes its reviews to the output folder.
 
 On its first start it marks the existing history as already seen and only processes what is played
-afterwards. Only one copy can run at a time (on Windows and macOS). Activity log: `data/watch.log`. After an update, reviews written
-by an older version are regenerated when it starts, so old matches get the improvements too.
-Options: `--interval 30` (seconds between checks), `--idle 10` (minutes).
-
-To start it with Windows, put a shortcut in the Startup folder (`Win+R` → `shell:startup`) whose
-target is `pythonw.exe "<path>\watch_mtgo.pyw"`.
+afterwards. Only one copy can run at a time. Activity log: `watch.log` in the data folder. After an
+update, reviews written by an older version are regenerated when it starts, so old matches get the
+improvements too. Options: `--interval 30` (seconds between checks), `--idle 10` (minutes).
 
 ## Web viewer
 
-```
-py -m mtgo_replay --serve         # or double-click viewer.bat
-```
-
-Opens `http://127.0.0.1:8765/` in your browser with every generated match:
+*Open Viewer* in the menu bar app, or `python3 -m mtgo_replay --serve` from source. It opens `http://127.0.0.1:8765/` in your browser with every generated match:
 
 * the board after each action (opponent on top, you at the bottom): creatures/other permanents and
   lands (grouped), counters, P/T, attackers, known hand, graveyard / exile / known-library piles
   (click to see them all) and the stack; cards that just arrived in a zone are highlighted,
   estimates are outlined with `⚠`,
-* card images from Scryfall (resolved once and cached in `data/scryfall.json`; hover a card for a
+* card images from Scryfall (resolved once and cached in `scryfall.json` in the data folder; hover a card for a
   large preview and its notes; without internet cards are shown as text),
 * navigation: `←`/`→` previous/next action, `↑`/`↓` previous/next turn, `Home`/`End`, a timeline with
   turn marks, and a clickable log. The URL keeps the current position, so it can be bookmarked.
 
-* **Tags and review notes** per match, saved in `data/notes.json` (kept when reviews are regenerated):
+* **Tags and review notes** per match, saved in `notes.json` in the data folder (kept when reviews are regenerated):
   * *my deck*: which of your saved decks you played. Detected automatically: identical to the exact
     list MTGO saved for the game when available, otherwise the saved version that contains every card
     you played (ties go to the one saved last before the match). Pick another one to correct it;
@@ -134,7 +118,7 @@ Options: `--port 8765`, `--no-browser`.
 
 ## Output
 
-`output/<date>_vs_<opponent>/gameN.txt` and `gameN.json` (one file per game of the match).
+`<output folder>/<date>_vs_<opponent>/gameN.txt` and `gameN.json` (one file per game of the match).
 
 * `.txt`: for reading. Each log line followed by the resulting state.
 * `.json`: the same data, structured (meant for a frontend).
@@ -179,14 +163,14 @@ Legend used in the `.txt`:
    * MTGO gives each card a new, increasing object id every time it changes zone: when a card later
      shows up with an "unexpected" id, past states are corrected (e.g. which land a fetchland found).
 2. **MTGO's card database** (`CardDataSource`, offline): names, types, P/T, loyalty and oracle text,
-   keyed by the same ids the game uses. Cached in `data/cards.json`.
+   keyed by the same ids the game uses. Cached in `cards.json` in the data folder.
 3. **Your saved decks** (`grouping *.xml`): to name the deck you played in each match (MTGO never
    logs deck names, only the exact card list when snapshots are available).
 4. **`mtgo.log`** (optional but very valuable): MTGO writes exact state snapshots there (life,
    your hand, every zone) plus your exact decklist. **MTGO erases this file every time it starts**,
-   so the program archives it to `data/clientlogs/` whenever it runs. Games with archived
+   so the program archives it to `clientlogs/` in the data folder whenever it runs. Games with archived
    snapshots are much more accurate (exact life and hand).
-   → Run the program (or `--archive-only`, or keep `--watch` running) **before reopening MTGO**
+   → Keep the app running (or run `--archive-only` / `--watch`) **before reopening MTGO**
    so they are not lost.
 
 ## Accuracy (measured against MTGO's exact snapshots, 5 games)
@@ -199,32 +183,36 @@ With `mtgo.log` snapshots the values become exact.
 ## Development
 
 ```
-py -m unittest discover -s tests
+python3 -m unittest discover -s tests
 ```
 
 The tests use synthetic logs and a tiny card database (no MTGO or personal data needed) and run on
-every pull request (GitHub Actions, Windows, Python 3.10 and 3.14).
+every pull request (GitHub Actions, macOS and Windows, Python 3.10 and 3.14).
 
 The engine is split by responsibility: `engine.py` (event handlers) combines `identity.py`
 (object identity and zone changes), `stack.py` (when things resolve), `effects.py` (oracle effects,
 P/T, attachments), `combat.py`, `payments.py` (mana and tapped lands) and `hands.py` (the player's
 hand), over the data classes in `model.py`.
 
-## Building the installer
+## Building the app
 
 ```
-powershell -ExecutionPolicy Bypass -File build_installer.ps1
+sh build_mac_app.sh
 ```
 
-Needs Python 3.10+ and [Inno Setup 6](https://jrsoftware.org/isinfo.php)
-(`winget install JRSoftware.InnoSetup`). PyInstaller is installed into `.venv-build`. The result is
-`installer\Output\MTGO-Replay-Setup-<version>.exe` (version from `mtgo_replay/__init__.py`).
+Needs Python 3.11+ (python.org or Homebrew). The build tools are installed into `.venv-build`. The
+result is `build/dist/MTGO Replay.app` and `build/dist/MTGO-Replay-mac-<version>.zip` (version from
+`mtgo_replay/__init__.py`). The build is for Apple silicon.
+
+GitHub Actions (`mac-app` workflow) builds and launch-tests the app on every pull request. When a
+change that bumps the version in `mtgo_replay/__init__.py` reaches `main`, it publishes the zip as a
+new release named `mac-v<version>`.
 
 ## Code layout
 
 ```
 mtgo_replay/
-  paths.py      locate MTGO's folders
+  paths.py      locate MTGO's folders (Wine prefixes on macOS)
   gamelog.py    read the binary .dat files and split a match into games
   events.py     turn each log line into a structured event
   carddb.py     MTGO's offline card database
@@ -238,11 +226,16 @@ mtgo_replay/
   watch.py      automatic mode (--watch)
   render.py     write the .txt and .json files
   server.py     local web server for the viewer (--serve)
-  launcher.py   the installed app: background process (--background) and double-click (--launch)
+  macapp.py     the macOS menu bar app (--menubar)
+  launcher.py   the packaged app's entry points
   viewer/       the web viewer (plain HTML/CSS/JS, no build step)
 ```
+
+The Windows files from the original project (`*.bat`, `watch_mtgo.pyw`, `build_installer.ps1`,
+`installer/mtgo-replay.iss`) are still here and still work on Windows; see
+[the original README](https://github.com/SrLluvia/mtgo-logs#readme) for them.
 
 ## License
 
 [MIT](LICENSE): anyone may use, copy, modify and distribute this code freely, as long as the
-copyright notice is kept.
+copyright notice is kept. Original work © SrLluvia; see [LICENSE](LICENSE).
